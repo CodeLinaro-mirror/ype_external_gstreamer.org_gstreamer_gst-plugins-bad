@@ -20,6 +20,10 @@
  * Boston, MA 02110-1301 USA.
  */
 
+/*
+ * Copyright (c) [2015-2016], The Linux Foundation. All rights reserved.
+ */
+
 #ifdef HAVE_CONFIG_H
 #include <config.h>
 #endif
@@ -288,7 +292,6 @@ gst_wl_window_render (GstWlWindow * window, GstWlBuffer * buffer,
     gst_wl_buffer_attach (buffer, window->video_surface);
   else
     wl_surface_attach (window->video_surface, NULL, 0, 0);
-
   wl_surface_damage (window->video_surface, 0, 0, window->surface_width,
       window->surface_height);
   wl_surface_commit (window->video_surface);
@@ -315,6 +318,11 @@ gst_wl_window_set_render_rectangle (GstWlWindow * window, gint x, gint y,
   window->render_rectangle.y = y;
   window->render_rectangle.w = w;
   window->render_rectangle.h = h;
+   /* video resolution is also changed*/
+  window->video_width = w;
+  window->video_height = h;
+
+
 
   /* position the area inside the parent - needs a parent commit to apply */
   if (window->area_subsurface)

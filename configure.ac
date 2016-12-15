@@ -682,6 +682,9 @@ save_LIBS="$LIBS"
 HAVE_GL=no
 HAVE_GLES2=no
 HAVE_WAYLAND_EGL=no
+AC_SUBST(HAVE_GL)
+AC_SUBST(HAVE_EGL)
+AC_SUBST(HAVE_GLES2)
 
 HAVE_EGL_RPI=no
 
@@ -711,7 +714,7 @@ case $host in
     if test "x$NEED_EGL" != "xno"; then
       AG_GST_PKG_CHECK_MODULES(EGL, egl)
       if test "x$HAVE_EGL" != "xyes"; then
-        AG_GST_CHECK_LIBHEADER(EGL, EGL, eglGetError,, EGL/egl.h)
+        AG_GST_CHECK_LIBHEADER(EGL, EGL, eglGetError,-ldl -lglib-2.0 -lpthread, EGL/egl.h)
       fi
     fi
 
@@ -756,7 +759,7 @@ case $host in
             LIBS="$LIBS -lGLESv2"
             AC_CHECK_LIB([EGL], [eglGetProcAddress],
               [
-                LIBS="$LIBS -lEGL"
+                LIBS="$LIBS -lEGL -ldl -lglib-2.0 -lpthread"
                 AC_CHECK_HEADER([EGL/egl.h],
                   [
                     AC_CHECK_LIB([GLESv2], [glEnable],
@@ -779,12 +782,13 @@ case $host in
     LIBS=$old_LIBS
     CFLAGS=$old_CFLAGS
 
-    PKG_CHECK_MODULES(WAYLAND_EGL, wayland-client >= 1.0 wayland-cursor >= 1.0 wayland-egl >= 9.0, HAVE_WAYLAND_EGL=yes, HAVE_WAYLAND_EGL=no)
+    PKG_CHECK_MODULES(WAYLAND_EGL, wayland-client >= 1.0 wayland-cursor >= 1.0 wayland-egl >= 1.0.0, HAVE_WAYLAND_EGL=yes, HAVE_WAYLAND_EGL=no)
   ;;
 esac
 
 CPPFLAGS="$save_CPPFLAGS"
 LIBS="$save_LIBS"
+
 
 USE_OPENGL=no
 USE_GLES2=no
@@ -942,7 +946,7 @@ case $host in
     dnl EGL
     if test "x$HAVE_EGL" = "xyes"; then
       if test "x$NEED_EGL" != "xno"; then
-        GL_LIBS="$GL_LIBS -lEGL"
+        GL_LIBS="$GL_LIBS -lEGL -ldl -lglib-2.0 -lpthread"
         USE_EGL=yes
       fi
     fi
@@ -1018,7 +1022,7 @@ case $host in
     else
       if test "x$NEED_EGL" != "xno"; then
         if test "x$HAVE_WINDOW_WAYLAND" = "xyes" -o "x$HAVE_WINDOW_X11" = "xyes" -o "x$HAVE_WINDOW_DISPMANX" = "xyes"; then
-          GL_LIBS="$GL_LIBS -lEGL $EGL_LIBS"
+          GL_LIBS="$GL_LIBS -lEGL -ldl -lglib-2.0 -lpthread $EGL_LIBS"
           GL_CFLAGS="$GL_CFLAGS $EGL_CFLAGS"
           USE_EGL=yes
         fi
@@ -3599,6 +3603,7 @@ gst-libs/gst/base/Makefile
 gst-libs/gst/player/Makefile
 gst-libs/gst/video/Makefile
 gst-libs/gst/audio/Makefile
+gst-libs/gst/ionbuf/Makefile
 sys/Makefile
 sys/dshowdecwrapper/Makefile
 sys/acmenc/Makefile
@@ -3754,6 +3759,8 @@ pkgconfig/gstreamer-bad-video.pc
 pkgconfig/gstreamer-bad-video-uninstalled.pc
 pkgconfig/gstreamer-bad-audio.pc
 pkgconfig/gstreamer-bad-audio-uninstalled.pc
+pkgconfig/gstreamer-ionbuf.pc
+pkgconfig/gstreamer-ionbuf-uninstalled.pc
 tools/Makefile
 m4/Makefile
 )

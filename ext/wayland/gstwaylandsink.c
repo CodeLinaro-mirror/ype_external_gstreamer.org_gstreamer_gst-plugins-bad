@@ -21,6 +21,10 @@
  * Boston, MA 02110-1301 USA.
  */
 
+/*
+ * Copyright (c) [2015-2016], The Linux Foundation. All rights reserved.
+ */
+
 /**
  * SECTION:element-waylandsink
  *
@@ -48,6 +52,7 @@
 
 #include <gst/wayland/wayland.h>
 #include <gst/video/videooverlay.h>
+#define USE_OMX_TARGET_VENUS
 
 /* signals */
 enum
@@ -65,14 +70,25 @@ enum
 
 GST_DEBUG_CATEGORY (gstwayland_debug);
 #define GST_CAT_DEFAULT gstwayland_debug
+#if defined(USE_OMX_TARGET_VENUS)
+#include <gst/ionbuf/gstionbuf_meta.h>
+
+#include <EGL/egl.h>
+#include <EGL/eglext.h>
+#include <drm/drm_fourcc.h>
+#endif
 
 static GstStaticPadTemplate sink_template = GST_STATIC_PAD_TEMPLATE ("sink",
     GST_PAD_SINK,
     GST_PAD_ALWAYS,
+#if (defined (USE_OMX_TARGET_VENUS))
+    GST_STATIC_CAPS ("video/x-raw, format = NV12")
+#else
     GST_STATIC_CAPS (GST_VIDEO_CAPS_MAKE
         ("{ BGRx, BGRA, RGBx, xBGR, xRGB, RGBA, ABGR, ARGB, RGB, BGR, "
             "RGB16, BGR16, YUY2, YVYU, UYVY, AYUV, NV12, NV21, NV16, "
             "YUV9, YVU9, Y41B, I420, YV12, Y42B, v308 }"))
+#endif
     );
 
 static void gst_wayland_sink_get_property (GObject * object,
@@ -117,6 +133,22 @@ G_DEFINE_TYPE_WITH_CODE (GstWaylandSink, gst_wayland_sink, GST_TYPE_VIDEO_SINK,
         gst_wayland_sink_videooverlay_init)
     G_IMPLEMENT_INTERFACE (GST_TYPE_WAYLAND_VIDEO,
         gst_wayland_sink_waylandvideo_init));
+
+
+#if (defined (USE_OMX_TARGET_VENUS))
+static GstIonBufFdMeta  *gst_wayland_sink_read_ionbuffd (GstWaylandSink *sink, GstBuffer * buf) {
+
+  GstIonBufFdMeta *meta = gst_buffer_get_ionfd_meta(buf);
+  if (!meta) {
+    GST_ERROR_OBJECT(sink, "Unable to read ionBufFd from buffer %p.", buf);
+    return NULL;
+  }
+
+  GST_DEBUG_OBJECT(sink,"Read buf metadata fd %u, offset %u, size %u, ubwc %d\n", meta->fd, meta->offset, meta->size, meta->ubwc);
+
+  return meta;
+}
+#endif
 
 static void
 gst_wayland_sink_class_init (GstWaylandSinkClass * klass)
@@ -212,6 +244,10 @@ gst_wayland_sink_finalize (GObject * object)
 
   if (sink->last_buffer)
     gst_buffer_unref (sink->last_buffer);
+
+  if (sink->egldpy)
+    eglTerminate(sink->egldpy);
+
   if (sink->display)
     g_object_unref (sink->display);
   if (sink->window)
@@ -219,7 +255,8 @@ gst_wayland_sink_finalize (GObject * object)
   if (sink->pool)
     gst_object_unref (sink->pool);
 
-  g_free (sink->display_name);
+  if (sink->display_name)
+    g_free (sink->display_name);
 
   g_mutex_clear (&sink->display_lock);
   g_mutex_clear (&sink->render_lock);
@@ -245,6 +282,41 @@ gst_wayland_sink_set_display_from_context (GstWaylandSink * sink,
     g_error_free (error);
   }
 }
+#if (defined (USE_OMX_TARGET_VENUS))
+static void
+gst_wayland_sink_setup_egl (GstWaylandSink * sink)
+{
+  if (sink->display) {
+    EGLDisplay egldpy;
+    int major = 0, minor = 0;
+    /* Setup EGL */
+    egldpy = eglGetDisplay(sink->display->display);
+    if (! eglInitialize(egldpy, &major, &minor)) {
+      sink->egldpy = EGL_NO_DISPLAY;
+      GST_ERROR_OBJECT(sink, "Failed to initialise EGLDisplay");
+      return;
+    }
+
+    sink->egldpy = egldpy;
+
+    sink->eglCreateImage =
+      (PFNEGLCREATEIMAGEKHRPROC)eglGetProcAddress("eglCreateImageKHR");
+    sink->eglDestroyImage =
+      (PFNEGLDESTROYIMAGEKHRPROC)eglGetProcAddress("eglDestroyImageKHR");
+    sink->eglCreateWaylandBufferFromImage =
+      (PFNEGLCREATEWAYLANDBUFFERFROMIMAGEWL)
+        eglGetProcAddress("eglCreateWaylandBufferFromImageWL");
+
+    if (sink->eglCreateImage == NULL || sink->eglDestroyImage == NULL) {
+      GST_ERROR_OBJECT(sink, "Failed to get EGL_KHR_image_base");
+    }
+
+    if (sink->eglCreateWaylandBufferFromImage == NULL) {
+      GST_ERROR_OBJECT(sink,"Failed to get EGL_WL_create_wayland_buffer_from_image");
+    }
+  }
+}
+#endif
 
 static gboolean
 gst_wayland_sink_find_display (GstWaylandSink * sink)
@@ -292,6 +364,9 @@ gst_wayland_sink_find_display (GstWaylandSink * sink)
         }
       }
     }
+#if (defined (USE_OMX_TARGET_VENUS))
+    gst_wayland_sink_setup_egl(sink);
+#endif
   }
 
   g_mutex_unlock (&sink->display_lock);
@@ -343,6 +418,14 @@ gst_wayland_sink_change_state (GstElement * element, GstStateChange transition)
        * restarted (GstVideoOverlay behaves like that in other sinks)
        */
       if (sink->display && !sink->window) {     /* -> the window was toplevel */
+
+        /* MSM8996: Egldisplay should get destroyed before clearing the display
+         * object.
+         */
+        if (sink->egldpy) {
+          eglTerminate(sink->egldpy);
+          sink->egldpy = EGL_NO_DISPLAY;
+        }
         g_clear_object (&sink->display);
       }
       g_mutex_unlock (&sink->display_lock);
@@ -381,7 +464,7 @@ static GstCaps *
 gst_wayland_sink_get_caps (GstBaseSink * bsink, GstCaps * filter)
 {
   GstWaylandSink *sink;
-  GstCaps *caps;
+  GstCaps *caps, *temp;
 
   sink = GST_WAYLAND_SINK (bsink);
 
@@ -394,20 +477,61 @@ gst_wayland_sink_get_caps (GstBaseSink * bsink, GstCaps * filter)
     GValue value = G_VALUE_INIT;
     GArray *formats;
     gint i;
-    enum wl_shm_format fmt;
-
+    enum wl_shm_format fmt, format;
+    GstVideoInfo info;
+    GstStructure *structure;
+    const gchar *s;
+    GstVideoFormat vformat = GST_VIDEO_FORMAT_UNKNOWN;
     g_value_init (&list, GST_TYPE_LIST);
     g_value_init (&value, G_TYPE_STRING);
+    /* No negotiation for size or fps: fix later */
+#if (defined (USE_OMX_TARGET_VENUS))
+    structure = gst_caps_get_structure (caps, 0);
 
+  if (gst_structure_has_name (structure, "video/x-raw")) {
+    if (!(s = gst_structure_get_string (structure, "format"))) {
+      GST_ERROR_OBJECT(sink, "Wayland format conversion failed.");
+      g_mutex_unlock (&sink->display_lock);
+      return NULL;
+    }
+
+    vformat = gst_video_format_from_string (s);
+    if (vformat == GST_VIDEO_FORMAT_UNKNOWN) {
+      GST_ERROR_OBJECT(sink, "Wayland format conversion failed.");
+      g_mutex_unlock (&sink->display_lock);
+      return NULL;
+    }
+
+  }
+    GST_DEBUG_OBJECT (sink, "Caps for Venus: %" GST_PTR_FORMAT, caps);
+
+    format = gst_video_format_to_wl_shm_format (vformat);
+   if ((gint) format == -1) {
+      GST_ERROR_OBJECT(sink, "Wayland format conversion failed.");
+      g_mutex_unlock (&sink->display_lock);
+      return NULL;
+    }
+
+   g_value_set_string (&value, gst_wl_shm_format_to_string (format));
+   /* list was empty */
+   gst_value_list_append_value (&list, &value);
+
+#else
     formats = sink->display->shm_formats;
     for (i = 0; i < formats->len; i++) {
       fmt = g_array_index (formats, uint32_t, i);
       g_value_set_string (&value, gst_wl_shm_format_to_string (fmt));
       gst_value_list_append_value (&list, &value);
     }
+#endif
 
     caps = gst_caps_make_writable (caps);
     gst_structure_set_value (gst_caps_get_structure (caps, 0), "format", &list);
+
+#if defined (USE_OMX_TARGET_VENUS)
+    temp = caps;
+    caps = gst_caps_truncate(temp);
+#endif
 
     GST_DEBUG_OBJECT (sink, "display caps: %" GST_PTR_FORMAT, caps);
   }
@@ -436,6 +560,7 @@ gst_wayland_sink_set_caps (GstBaseSink * bsink, GstCaps * caps)
   GArray *formats;
   gint i;
   GstStructure *structure;
+  GstWlShmAllocator *wl_allocator;
 
   sink = GST_WAYLAND_SINK (bsink);
 
@@ -449,6 +574,11 @@ gst_wayland_sink_set_caps (GstBaseSink * bsink, GstCaps * caps)
   if ((gint) format == -1)
     goto invalid_format;
 
+#if (defined (USE_OMX_TARGET_VENUS))
+  /* store the video info */
+  sink->video_info = info;
+  sink->video_info_changed = TRUE;
+#else
   /* verify we support the requested format */
   formats = sink->display->shm_formats;
   for (i = 0; i < formats->len; i++) {
@@ -458,7 +588,7 @@ gst_wayland_sink_set_caps (GstBaseSink * bsink, GstCaps * caps)
 
   if (i >= formats->len)
     goto unsupported_format;
-
+#endif
   /* create a new pool for the new configuration */
   newpool = gst_video_buffer_pool_new ();
   if (!newpool)
@@ -466,8 +596,15 @@ gst_wayland_sink_set_caps (GstBaseSink * bsink, GstCaps * caps)
 
   structure = gst_buffer_pool_get_config (newpool);
   gst_buffer_pool_config_set_params (structure, caps, info.size, 2, 0);
-  gst_buffer_pool_config_set_allocator (structure, gst_wl_shm_allocator_get (),
+  wl_allocator = (GstWlShmAllocator *)gst_wl_shm_allocator_get ();
+  if (G_LIKELY (wl_allocator)) {
+    wl_allocator->info.width  = info.width;
+    wl_allocator->info.height  = info.height;
+    gst_buffer_pool_config_set_allocator (structure, wl_allocator,
       NULL);
+  }
+  else
+    goto config_failed;
   if (!gst_buffer_pool_set_config (newpool, structure))
     goto config_failed;
 
@@ -569,7 +706,52 @@ render_last_buffer (GstWaylandSink * sink)
   }
   gst_wl_window_render (sink->window, wlbuffer, info);
 }
+#if (defined (USE_OMX_TARGET_VENUS))
+static struct wl_buffer*
+gst_wayland_sink_create_wl_buffer(GstWaylandSink *sink, GstIonBufFdMeta *ionBufFdMeta)
+{
+  EGLImageKHR eglimg;
+  struct wl_buffer *wlbuf;
+  EGLint attribs[] = {
+    EGL_WIDTH, 0,
+    EGL_HEIGHT, 0,
+    EGL_BUFFER_SIZE, 0,
+    EGL_LINUX_DRM_FOURCC_EXT, DRM_FORMAT_NV12,
+    EGL_DMA_BUF_PLANE0_FD_EXT, 0,
+    EGL_DMA_BUF_PLANE0_OFFSET_EXT, 0,
+    EGL_DMA_BUF_PLANE1_FD_EXT, 0,
+    EGL_DMA_BUF_PLANE1_OFFSET_EXT, 0,
+    EGL_NONE};
+  int w = sink->window->video_width;
+  int h = sink->window->video_height;
 
+  attribs[1]  = w;
+  attribs[3]  = h;
+  attribs[5]  = ionBufFdMeta->size;
+  attribs[9]  = ionBufFdMeta->fd;
+  attribs[11] = ionBufFdMeta->offset;
+  attribs[13] = ionBufFdMeta->fd;
+  /* MSM8996: Updated the offset with correct width allignment */
+  attribs[15] = ionBufFdMeta->offset + ((w + 127) & ~127) * ((h + 31) & ~31);
+
+  GST_DEBUG_OBJECT(sink, "create wl buffer from elg :%p fd %d size  %d, w h %d %d",
+          sink->egldpy,ionBufFdMeta->fd,ionBufFdMeta->size,w ,h);
+
+  eglimg = sink->eglCreateImage(sink->egldpy, EGL_NO_CONTEXT, EGL_LINUX_DMA_BUF_EXT, NULL, attribs);
+  if (eglimg == EGL_NO_IMAGE_KHR) {
+    GST_WARNING_OBJECT(sink, "failed to create EGLImage");
+    return NULL;
+  }
+
+  wlbuf = sink->eglCreateWaylandBufferFromImage(sink->egldpy, eglimg);
+
+  wl_proxy_set_queue((struct wl_proxy*)wlbuf, sink->display->queue);
+
+  sink->eglDestroyImage(sink->egldpy, eglimg);
+
+  return wlbuf;
+}
+#endif
 static GstFlowReturn
 gst_wayland_sink_render (GstBaseSink * bsink, GstBuffer * buffer)
 {
@@ -578,6 +760,9 @@ gst_wayland_sink_render (GstBaseSink * bsink, GstBuffer * buffer)
   GstWlBuffer *wlbuffer;
   GstFlowReturn ret = GST_FLOW_OK;
 
+#if defined(USE_OMX_TARGET_VENUS)
+  GstIonBufFdMeta *ionBufFdMeta;
+#endif
   g_mutex_lock (&sink->render_lock);
 
   GST_LOG_OBJECT (sink, "render buffer %p", buffer);
@@ -598,7 +783,10 @@ gst_wayland_sink_render (GstBaseSink * bsink, GstBuffer * buffer)
 
   /* drop buffers until we get a frame callback */
   if (g_atomic_int_get (&sink->redraw_pending) == TRUE)
-    goto done;
+  {
+	GST_WARNING_OBJECT (sink,"drop buffers until we get a frame callback");
+	 // goto done;
+  }
 
   /* make sure that the application has called set_render_rectangle() */
   if (G_UNLIKELY (sink->window->render_rectangle.w == 0))
@@ -611,8 +799,22 @@ gst_wayland_sink_render (GstBaseSink * bsink, GstBuffer * buffer)
         "writing directly", buffer);
     to_render = buffer;
   } else {
-    GstMemory *mem;
-    struct wl_buffer *wbuf = NULL;
+     GstMemory *mem;
+     struct wl_buffer *wbuf = NULL;
+#if (defined (USE_OMX_TARGET_VENUS))
+    ionBufFdMeta = gst_wayland_sink_read_ionbuffd(sink, buffer);
+    if (!ionBufFdMeta) {
+        GST_ERROR_OBJECT(sink, "Unable to read ionBufFd from buffer %p.", buffer);
+        ret = GST_FLOW_ERROR;
+        goto done;
+    }
+
+    GST_LOG_OBJECT (sink, "buffer %p does not have a wl_buffer from our "
+		 "display, creating it", buffer);
+
+     wbuf = gst_wayland_sink_create_wl_buffer(sink, ionBufFdMeta);
+#else
+
 
     GST_LOG_OBJECT (sink, "buffer %p does not have a wl_buffer from our "
         "display, creating it", buffer);
@@ -623,7 +825,7 @@ gst_wayland_sink_render (GstBaseSink * bsink, GstBuffer * buffer)
       wbuf = gst_wl_shm_memory_construct_wl_buffer (mem, sink->display,
           &sink->video_info);
     }
-
+#endif
     if (wbuf) {
       gst_buffer_add_wl_buffer (buffer, wbuf, sink->display);
       to_render = buffer;
@@ -675,7 +877,10 @@ gst_wayland_sink_render (GstBaseSink * bsink, GstBuffer * buffer)
   render_last_buffer (sink);
 
   if (buffer != to_render)
-    gst_buffer_unref (to_render);
+  {
+        GST_WARNING_OBJECT (sink,"buffer != to_render unref!");
+	gst_buffer_unref (to_render);
+  }
   goto done;
 
 no_window_size:

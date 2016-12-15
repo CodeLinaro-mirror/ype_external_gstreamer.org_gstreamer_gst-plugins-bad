@@ -19,6 +19,9 @@
  * Free Software Foundation, Inc., 51 Franklin St, Fifth Floor,
  * Boston, MA 02110-1301, USA.
  */
+/*
+ * Copyright (c) [2015-2016], The Linux Foundation. All rights reserved.
+ */
 
 #ifndef __GST_WL_SHM_ALLOCATOR_H__
 #define __GST_WL_SHM_ALLOCATOR_H__
@@ -45,6 +48,7 @@ typedef struct _GstWlShmAllocatorClass GstWlShmAllocatorClass;
 struct _GstWlShmAllocator
 {
   GstFdAllocator parent_instance;
+  GstVideoInfo info;
 };
 
 struct _GstWlShmAllocatorClass
