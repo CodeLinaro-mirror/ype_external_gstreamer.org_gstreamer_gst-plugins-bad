@@ -21,7 +21,7 @@
  */
 
 /*
- * Copyright (c) [2015-2016], The Linux Foundation. All rights reserved.
+ * Copyright (c) 2016, The Linux Foundation. All rights reserved.
  */
 
 #ifdef HAVE_CONFIG_H

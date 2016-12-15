@@ -20,7 +20,7 @@
  */
 
 /*
- * Copyright (c) [2015-2016], The Linux Foundation. All rights reserved.
+ * Copyright (c) 2016, The Linux Foundation. All rights reserved.
  */
 
 #ifndef __GST_WAYLAND_VIDEO_SINK_H__
@@ -72,7 +72,8 @@ struct _GstWaylandSink
   PFNEGLDESTROYIMAGEKHRPROC eglDestroyImage;
   PFNEGLCREATEWAYLANDBUFFERFROMIMAGEWL eglCreateWaylandBufferFromImage;
 
-
+  /* Map from ion_buf to wl_buffer */
+  GHashTable *buffer_table;
   gboolean video_info_changed;
   GstVideoInfo video_info;
 

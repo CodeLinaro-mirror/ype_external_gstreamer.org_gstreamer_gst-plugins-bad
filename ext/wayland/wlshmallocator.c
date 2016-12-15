@@ -21,7 +21,7 @@
  */
 
 /*
- * Copyright (c) [2015-2016], The Linux Foundation. All rights reserved.
+ * Copyright (c) 2016, The Linux Foundation. All rights reserved.
  */
 
 #include "wlshmallocator.h"
@@ -37,7 +37,6 @@
 
 GST_DEBUG_CATEGORY_EXTERN (gstwayland_debug);
 #define GST_CAT_DEFAULT gstwayland_debug
-#define AL(a,b) (((a)+(b)-1)&~((b)-1))
 
 G_DEFINE_TYPE (GstWlShmAllocator, gst_wl_shm_allocator, GST_TYPE_FD_ALLOCATOR);
 

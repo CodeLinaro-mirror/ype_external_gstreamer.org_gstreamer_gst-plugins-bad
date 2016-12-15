@@ -22,7 +22,7 @@
  */
 
 /*
- * Copyright (c) [2015-2016], The Linux Foundation. All rights reserved.
+ * Copyright (c) 2016, The Linux Foundation. All rights reserved.
  */
 
 /**
@@ -244,6 +244,8 @@ gst_wayland_sink_finalize (GObject * object)
 
   if (sink->last_buffer)
     gst_buffer_unref (sink->last_buffer);
+    if (sink->buffer_table)
+    g_hash_table_destroy(sink->buffer_table);
 
   if (sink->egldpy)
     eglTerminate(sink->egldpy);
@@ -422,6 +424,9 @@ gst_wayland_sink_change_state (GstElement * element, GstStateChange transition)
         /* MSM8996: Egldisplay should get destroyed before clearing the display
          * object.
          */
+
+        if (sink->buffer_table)
+          g_hash_table_remove_all(sink->buffer_table);
         if (sink->egldpy) {
           eglTerminate(sink->egldpy);
           sink->egldpy = EGL_NO_DISPLAY;
@@ -752,6 +757,12 @@ gst_wayland_sink_create_wl_buffer(GstWaylandSink *sink, GstIonBufFdMeta *ionBufF
   return wlbuf;
 }
 #endif
+static void
+destroy_gstwl_buffer(gpointer data)
+{
+  GstWlBuffer *gstwlbuf = (GstWlBuffer *)data;
+  g_object_unref (gstwlbuf);
+}
 static GstFlowReturn
 gst_wayland_sink_render (GstBaseSink * bsink, GstBuffer * buffer)
 {
@@ -802,19 +813,47 @@ gst_wayland_sink_render (GstBaseSink * bsink, GstBuffer * buffer)
      GstMemory *mem;
      struct wl_buffer *wbuf = NULL;
 #if (defined (USE_OMX_TARGET_VENUS))
-    ionBufFdMeta = gst_wayland_sink_read_ionbuffd(sink, buffer);
-    if (!ionBufFdMeta) {
+     GstWlBuffer *gstwlbuf = NULL;
+     gint64 key;
+     ionBufFdMeta = gst_wayland_sink_read_ionbuffd(sink, buffer);
+     if (!ionBufFdMeta) {
         GST_ERROR_OBJECT(sink, "Unable to read ionBufFd from buffer %p.", buffer);
         ret = GST_FLOW_ERROR;
         goto done;
-    }
+     }
 
-    GST_LOG_OBJECT (sink, "buffer %p does not have a wl_buffer from our "
+     GST_LOG_OBJECT (sink, "buffer %p does not have a wl_buffer from our "
 		 "display, creating it", buffer);
 
-     wbuf = gst_wayland_sink_create_wl_buffer(sink, ionBufFdMeta);
-#else
+     if (G_UNLIKELY (!sink->buffer_table)) {
+        sink->buffer_table = g_hash_table_new_full (g_int64_hash, g_int64_equal,
+		g_free, destroy_gstwl_buffer);
+     }
+     /* put fd and offset into a int64 key*/
+     key = ((gint64)(ionBufFdMeta->fd & 0xFFFFFFFF) << 32) | (ionBufFdMeta->offset & 0xFFFFFFFF);
 
+     gstwlbuf = (GstWlBuffer *) g_hash_table_lookup(sink->buffer_table, &key);
+     if (!gstwlbuf) {
+       /* create a new wl_buffer */
+       gint64 *bufkey = g_malloc(sizeof(*bufkey));
+       wbuf = gst_wayland_sink_create_wl_buffer(sink, ionBufFdMeta);
+       *bufkey = key;
+       if (wbuf)
+       {
+          gstwlbuf = gst_buffer_add_eglwl_buffer (buffer, wbuf, sink->display);
+          g_hash_table_insert(sink->buffer_table, bufkey, gstwlbuf);
+       } else {
+          /* to do :*/
+          goto no_wl_buffer;
+       }
+     } else {
+       /* update userdata */
+       gst_buffer_set_eglwl_buffer (gstwlbuf,buffer);
+     }
+     if (gstwlbuf) {
+        to_render = buffer;
+     } else {
+#else
 
     GST_LOG_OBJECT (sink, "buffer %p does not have a wl_buffer from our "
         "display, creating it", buffer);
@@ -825,11 +864,12 @@ gst_wayland_sink_render (GstBaseSink * bsink, GstBuffer * buffer)
       wbuf = gst_wl_shm_memory_construct_wl_buffer (mem, sink->display,
           &sink->video_info);
     }
-#endif
     if (wbuf) {
       gst_buffer_add_wl_buffer (buffer, wbuf, sink->display);
       to_render = buffer;
     } else {
+#endif
+
       GstMapInfo src;
       /* we don't know how to create a wl_buffer directly from the provided
        * memory, so we have to copy the data to a memory that we know how

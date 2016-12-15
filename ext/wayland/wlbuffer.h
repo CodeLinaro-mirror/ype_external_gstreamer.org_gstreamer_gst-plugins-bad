@@ -18,6 +18,10 @@
  * Boston, MA 02110-1301 USA.
  */
 
+/*
+ * Copyright (c) 2016, The Linux Foundation. All rights reserved.
+ */
+
 #ifndef __GST_WL_BUFFER_H__
 #define __GST_WL_BUFFER_H__
 
@@ -53,7 +57,10 @@ struct _GstWlBufferClass
 };
 
 GType gst_wl_buffer_get_type (void);
-
+GstWlBuffer * gst_buffer_add_eglwl_buffer (GstBuffer * gstbuffer,
+    struct wl_buffer * wlbuffer, GstWlDisplay * display);
+void * gst_buffer_set_eglwl_buffer (GstWlBuffer *self,
+    GstBuffer * gstbuffer);
 GstWlBuffer * gst_buffer_add_wl_buffer (GstBuffer * gstbuffer,
     struct wl_buffer * wlbuffer, GstWlDisplay * display);
 GstWlBuffer * gst_buffer_get_wl_buffer (GstBuffer * gstbuffer);
