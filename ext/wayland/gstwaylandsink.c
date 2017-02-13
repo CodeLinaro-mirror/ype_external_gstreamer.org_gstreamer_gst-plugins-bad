@@ -847,6 +847,13 @@ gst_wayland_sink_render (GstBaseSink * bsink, GstBuffer * buffer)
           goto no_wl_buffer;
        }
      } else {
+       /* if we render the same buffer continuously */
+       if(gstwlbuf->used_by_compositor ==TRUE)
+       {
+         GST_WARNING_OBJECT (sink,
+           "the last same buffer is still in rendering (e.g. changing video rate)");
+         goto done;
+       }
        /* update userdata */
        gst_buffer_set_eglwl_buffer (gstwlbuf,buffer);
      }
