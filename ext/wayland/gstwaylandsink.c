@@ -81,14 +81,10 @@ GST_DEBUG_CATEGORY (gstwayland_debug);
 static GstStaticPadTemplate sink_template = GST_STATIC_PAD_TEMPLATE ("sink",
     GST_PAD_SINK,
     GST_PAD_ALWAYS,
-#if (defined (USE_OMX_TARGET_VENUS))
-    GST_STATIC_CAPS ("video/x-raw, format = NV12")
-#else
     GST_STATIC_CAPS (GST_VIDEO_CAPS_MAKE
         ("{ BGRx, BGRA, RGBx, xBGR, xRGB, RGBA, ABGR, ARGB, RGB, BGR, "
             "RGB16, BGR16, YUY2, YVYU, UYVY, AYUV, NV12, NV21, NV16, "
             "YUV9, YVU9, Y41B, I420, YV12, Y42B, v308 }"))
-#endif
     );
 
 static void gst_wayland_sink_get_property (GObject * object,
@@ -140,7 +136,7 @@ static GstIonBufFdMeta  *gst_wayland_sink_read_ionbuffd (GstWaylandSink *sink, G
 
   GstIonBufFdMeta *meta = gst_buffer_get_ionfd_meta(buf);
   if (!meta) {
-    GST_ERROR_OBJECT(sink, "Unable to read ionBufFd from buffer %p.", buf);
+    GST_WARNING_OBJECT(sink, "Unable to read ionBufFd from buffer %p.", buf);
     return NULL;
   }
 
@@ -474,14 +470,13 @@ gst_wayland_sink_get_caps (GstBaseSink * bsink, GstCaps * filter)
   sink = GST_WAYLAND_SINK (bsink);
 
   caps = gst_pad_get_pad_template_caps (GST_VIDEO_SINK_PAD (sink));
-
   g_mutex_lock (&sink->display_lock);
 
   if (sink->display) {
     GValue list = G_VALUE_INIT;
     GValue value = G_VALUE_INIT;
     GArray *formats;
-    gint i;
+    gint i,bHaveNV12 = FALSE;
     enum wl_shm_format fmt, format;
     GstVideoInfo info;
     GstStructure *structure;
@@ -489,38 +484,26 @@ gst_wayland_sink_get_caps (GstBaseSink * bsink, GstCaps * filter)
     GstVideoFormat vformat = GST_VIDEO_FORMAT_UNKNOWN;
     g_value_init (&list, GST_TYPE_LIST);
     g_value_init (&value, G_TYPE_STRING);
-    /* No negotiation for size or fps: fix later */
+
 #if (defined (USE_OMX_TARGET_VENUS))
-    structure = gst_caps_get_structure (caps, 0);
+    /*currently display wl_shm have the capacity of BGRA,BRGX and RGB16
+     *(not including NV12).so waylandsink can only support system buffer
+     *(BGRA,BRGX or RGB16) and we use eglimage to support qti hw decoder
+     * output buffer for workaround
+     */
+    formats = sink->display->shm_formats;
 
-  if (gst_structure_has_name (structure, "video/x-raw")) {
-    if (!(s = gst_structure_get_string (structure, "format"))) {
-      GST_ERROR_OBJECT(sink, "Wayland format conversion failed.");
-      g_mutex_unlock (&sink->display_lock);
-      return NULL;
+    for (i = 0; i < formats->len; i++) {
+      fmt = g_array_index (formats, uint32_t, i);
+      if(fmt == WL_SHM_FORMAT_NV12)
+          bHaveNV12 = TRUE;
+      g_value_set_string (&value, gst_wl_shm_format_to_string (fmt));
+      gst_value_list_append_value (&list, &value);
     }
-
-    vformat = gst_video_format_from_string (s);
-    if (vformat == GST_VIDEO_FORMAT_UNKNOWN) {
-      GST_ERROR_OBJECT(sink, "Wayland format conversion failed.");
-      g_mutex_unlock (&sink->display_lock);
-      return NULL;
+    if (!bHaveNV12) {
+        g_value_set_string (&value, gst_wl_shm_format_to_string (WL_SHM_FORMAT_NV12));
+        gst_value_list_append_value (&list, &value);
     }
-
-  }
-    GST_DEBUG_OBJECT (sink, "Caps for Venus: %" GST_PTR_FORMAT, caps);
-
-    format = gst_video_format_to_wl_shm_format (vformat);
-   if ((gint) format == -1) {
-      GST_ERROR_OBJECT(sink, "Wayland format conversion failed.");
-      g_mutex_unlock (&sink->display_lock);
-      return NULL;
-    }
-
-   g_value_set_string (&value, gst_wl_shm_format_to_string (format));
-   /* list was empty */
-   gst_value_list_append_value (&list, &value);
-
 #else
     formats = sink->display->shm_formats;
     for (i = 0; i < formats->len; i++) {
@@ -528,21 +511,16 @@ gst_wayland_sink_get_caps (GstBaseSink * bsink, GstCaps * filter)
       g_value_set_string (&value, gst_wl_shm_format_to_string (fmt));
       gst_value_list_append_value (&list, &value);
     }
-#endif
 
+#endif
     caps = gst_caps_make_writable (caps);
     gst_structure_set_value (gst_caps_get_structure (caps, 0), "format", &list);
 
-#if defined (USE_OMX_TARGET_VENUS)
-    temp = caps;
-    caps = gst_caps_truncate(temp);
-#endif
 
     GST_DEBUG_OBJECT (sink, "display caps: %" GST_PTR_FORMAT, caps);
   }
 
   g_mutex_unlock (&sink->display_lock);
-
   if (filter) {
     GstCaps *intersection;
 
@@ -579,11 +557,7 @@ gst_wayland_sink_set_caps (GstBaseSink * bsink, GstCaps * caps)
   if ((gint) format == -1)
     goto invalid_format;
 
-#if (defined (USE_OMX_TARGET_VENUS))
-  /* store the video info */
-  sink->video_info = info;
-  sink->video_info_changed = TRUE;
-#else
+#if (!defined (USE_OMX_TARGET_VENUS))
   /* verify we support the requested format */
   formats = sink->display->shm_formats;
   for (i = 0; i < formats->len; i++) {
@@ -616,7 +590,6 @@ gst_wayland_sink_set_caps (GstBaseSink * bsink, GstCaps * caps)
   /* store the video info */
   sink->video_info = info;
   sink->video_info_changed = TRUE;
-
   gst_object_replace ((GstObject **) & sink->pool, (GstObject *) newpool);
   gst_object_unref (newpool);
 
@@ -791,7 +764,26 @@ gst_wayland_sink_render (GstBaseSink * bsink, GstBuffer * buffer)
           gst_wl_window_new_toplevel (sink->display, &sink->video_info);
     }
   }
+  if (sink->video_info_changed)
+  {
+     GstVideoRectangle *render_rectangle = &sink->window->render_rectangle;
+     const GstVideoInfo *info = &sink->video_info;
+     sink->window->video_width =
+        gst_util_uint64_scale_int_round (info->width, info->par_n, info->par_d);
+     sink->window->video_height = info->height;
 
+     /*reset buffer table while video info change */
+     if (sink->buffer_table)
+         g_hash_table_remove_all(sink->buffer_table);
+
+     /* set the initial size to be the same as the reported video size */
+     if (gst_wl_window_is_toplevel (sink->window))
+         gst_wl_window_set_render_rectangle (sink->window,
+            render_rectangle->x, render_rectangle->y, info->width, info->height);
+     else
+	 gst_wl_window_set_render_rectangle (sink->window,
+            render_rectangle->x, render_rectangle->y, render_rectangle->w, render_rectangle->h);
+  }
   /* drop buffers until we get a frame callback */
   if (g_atomic_int_get (&sink->redraw_pending) == TRUE)
   {
@@ -812,106 +804,134 @@ gst_wayland_sink_render (GstBaseSink * bsink, GstBuffer * buffer)
   } else {
      GstMemory *mem;
      struct wl_buffer *wbuf = NULL;
-#if (defined (USE_OMX_TARGET_VENUS))
      GstWlBuffer *gstwlbuf = NULL;
      gint64 key;
      ionBufFdMeta = gst_wayland_sink_read_ionbuffd(sink, buffer);
      if (!ionBufFdMeta) {
-        GST_ERROR_OBJECT(sink, "Unable to read ionBufFd from buffer %p.", buffer);
-        ret = GST_FLOW_ERROR;
-        goto done;
-     }
+         mem = gst_buffer_peek_memory (buffer, 0);
 
-     GST_LOG_OBJECT (sink, "buffer %p does not have a wl_buffer from our "
-		 "display, creating it", buffer);
+         GST_LOG_OBJECT (sink, "software buffer %p mem size %p %d", buffer,mem, mem->size);
+         if (gst_is_wl_shm_memory (mem)) {
+            wbuf = gst_wl_shm_memory_construct_wl_buffer (mem, sink->display,
+                &sink->video_info);
+         }
+         if (wbuf) {
+            gst_buffer_add_wl_buffer (buffer, wbuf, sink->display);
+            to_render = buffer;
+         } else {
 
-     if (G_UNLIKELY (!sink->buffer_table)) {
-        sink->buffer_table = g_hash_table_new_full (g_int64_hash, g_int64_equal,
-		g_free, destroy_gstwl_buffer);
-     }
-     /* put fd and offset into a int64 key*/
-     key = ((gint64)(ionBufFdMeta->fd & 0xFFFFFFFF) << 32) | (ionBufFdMeta->offset & 0xFFFFFFFF);
+            GstMapInfo src;
+            /* we don't know how to create a wl_buffer directly from the provided
+            * memory, so we have to copy the data to a memory that we know how
+            * to handle... */
 
-     gstwlbuf = (GstWlBuffer *) g_hash_table_lookup(sink->buffer_table, &key);
-     if (!gstwlbuf) {
-       /* create a new wl_buffer */
-       gint64 *bufkey = g_malloc(sizeof(*bufkey));
-       wbuf = gst_wayland_sink_create_wl_buffer(sink, ionBufFdMeta);
-       *bufkey = key;
-       if (wbuf)
-       {
-          gstwlbuf = gst_buffer_add_eglwl_buffer (buffer, wbuf, sink->display);
-          g_hash_table_insert(sink->buffer_table, bufkey, gstwlbuf);
-       } else {
-          /* to do :*/
-          goto no_wl_buffer;
-       }
+            GST_LOG_OBJECT (sink, "buffer %p cannot have a wl_buffer, "
+               "copying to wl_shm memory", buffer);
+
+            /* sink->pool always exists (created in set_caps), but it may not
+             * be active if upstream is not using it */
+            if (!gst_buffer_pool_is_active (sink->pool) &&
+               !gst_buffer_pool_set_active (sink->pool, TRUE))
+                goto activate_failed;
+
+            ret = gst_buffer_pool_acquire_buffer (sink->pool, &to_render, NULL);
+            if (ret != GST_FLOW_OK)
+                goto no_buffer;
+
+            /* the first time we acquire a buffer,
+             * we need to attach a wl_buffer on it */
+            wlbuffer = gst_buffer_get_wl_buffer (to_render);
+            if (G_UNLIKELY (!wlbuffer)) {
+                mem = gst_buffer_peek_memory (to_render, 0);
+                wbuf = gst_wl_shm_memory_construct_wl_buffer (mem, sink->display,
+                     &sink->video_info);
+                if (G_UNLIKELY (!wbuf))
+                   goto no_wl_buffer;
+
+                gst_buffer_add_wl_buffer (to_render, wbuf, sink->display);
+            }
+
+            gst_buffer_map (buffer, &src, GST_MAP_READ);
+            gst_buffer_fill (to_render, 0, src.data, src.size);
+            gst_buffer_unmap (buffer, &src);
+         }
      } else {
-       /* if we render the same buffer continuously */
-       if(gstwlbuf->used_by_compositor ==TRUE)
-       {
-         GST_WARNING_OBJECT (sink,
-           "the last same buffer is still in rendering (e.g. changing video rate)");
-         goto done;
-       }
-       /* update userdata */
-       gst_buffer_set_eglwl_buffer (gstwlbuf,buffer);
+
+         GST_LOG_OBJECT (sink, "buffer %p does not have a wl_buffer from our "
+                "display, creating it", buffer);
+
+         if (G_UNLIKELY (!sink->buffer_table)) {
+            sink->buffer_table = g_hash_table_new_full (g_int64_hash, g_int64_equal,
+                  g_free, destroy_gstwl_buffer);
+         }
+         /* put fd and offset into a int64 key*/
+         key = ((gint64)(ionBufFdMeta->fd & 0xFFFFFFFF) << 32) | (ionBufFdMeta->offset & 0xFFFFFFFF);
+         GST_LOG_OBJECT (sink, "egl buffer %p fd %d offset %d ", buffer,ionBufFdMeta->fd,ionBufFdMeta->offset);
+         gstwlbuf = (GstWlBuffer *) g_hash_table_lookup(sink->buffer_table, &key);
+         if (!gstwlbuf) {
+           /* create a new wl_buffer */
+           gint64 *bufkey = g_malloc(sizeof(*bufkey));
+           wbuf = gst_wayland_sink_create_wl_buffer(sink, ionBufFdMeta);
+           *bufkey = key;
+           if (wbuf)
+           {
+              gstwlbuf = gst_buffer_add_eglwl_buffer (buffer, wbuf, sink->display);
+              g_hash_table_insert(sink->buffer_table, bufkey, gstwlbuf);
+           } else {
+              /* to do :*/
+              goto no_wl_buffer;
+           }
+         } else {
+           /* if we render the same buffer continuously */
+           if(gstwlbuf->used_by_compositor ==TRUE)
+           {
+             GST_WARNING_OBJECT (sink,
+               "the last same buffer is still in rendering (e.g. changing video rate)");
+             goto done;
+           }
+           /* update userdata */
+           gst_buffer_set_eglwl_buffer (gstwlbuf,buffer);
+         }
+         if (gstwlbuf) {
+            to_render = buffer;
+         } else {
+
+          GstMapInfo src;
+          /* we don't know how to create a wl_buffer directly from the provided
+           * memory, so we have to copy the data to a memory that we know how
+           * to handle... */
+
+          GST_LOG_OBJECT (sink, "buffer %p cannot have a wl_buffer, "
+              "copying to wl_shm memory", buffer);
+
+          /* sink->pool always exists (created in set_caps), but it may not
+           * be active if upstream is not using it */
+          if (!gst_buffer_pool_is_active (sink->pool) &&
+              !gst_buffer_pool_set_active (sink->pool, TRUE))
+            goto activate_failed;
+
+          ret = gst_buffer_pool_acquire_buffer (sink->pool, &to_render, NULL);
+          if (ret != GST_FLOW_OK)
+            goto no_buffer;
+
+          /* the first time we acquire a buffer,
+           * we need to attach a wl_buffer on it */
+          wlbuffer = gst_buffer_get_wl_buffer (to_render);
+          if (G_UNLIKELY (!wlbuffer)) {
+            mem = gst_buffer_peek_memory (to_render, 0);
+            wbuf = gst_wl_shm_memory_construct_wl_buffer (mem, sink->display,
+                &sink->video_info);
+            if (G_UNLIKELY (!wbuf))
+              goto no_wl_buffer;
+
+            gst_buffer_add_wl_buffer (to_render, wbuf, sink->display);
+          }
+
+          gst_buffer_map (buffer, &src, GST_MAP_READ);
+          gst_buffer_fill (to_render, 0, src.data, src.size);
+          gst_buffer_unmap (buffer, &src);
+        }
      }
-     if (gstwlbuf) {
-        to_render = buffer;
-     } else {
-#else
-
-    GST_LOG_OBJECT (sink, "buffer %p does not have a wl_buffer from our "
-        "display, creating it", buffer);
-
-    mem = gst_buffer_peek_memory (buffer, 0);
-
-    if (gst_is_wl_shm_memory (mem)) {
-      wbuf = gst_wl_shm_memory_construct_wl_buffer (mem, sink->display,
-          &sink->video_info);
-    }
-    if (wbuf) {
-      gst_buffer_add_wl_buffer (buffer, wbuf, sink->display);
-      to_render = buffer;
-    } else {
-#endif
-
-      GstMapInfo src;
-      /* we don't know how to create a wl_buffer directly from the provided
-       * memory, so we have to copy the data to a memory that we know how
-       * to handle... */
-
-      GST_LOG_OBJECT (sink, "buffer %p cannot have a wl_buffer, "
-          "copying to wl_shm memory", buffer);
-
-      /* sink->pool always exists (created in set_caps), but it may not
-       * be active if upstream is not using it */
-      if (!gst_buffer_pool_is_active (sink->pool) &&
-          !gst_buffer_pool_set_active (sink->pool, TRUE))
-        goto activate_failed;
-
-      ret = gst_buffer_pool_acquire_buffer (sink->pool, &to_render, NULL);
-      if (ret != GST_FLOW_OK)
-        goto no_buffer;
-
-      /* the first time we acquire a buffer,
-       * we need to attach a wl_buffer on it */
-      wlbuffer = gst_buffer_get_wl_buffer (to_render);
-      if (G_UNLIKELY (!wlbuffer)) {
-        mem = gst_buffer_peek_memory (to_render, 0);
-        wbuf = gst_wl_shm_memory_construct_wl_buffer (mem, sink->display,
-            &sink->video_info);
-        if (G_UNLIKELY (!wbuf))
-          goto no_wl_buffer;
-
-        gst_buffer_add_wl_buffer (to_render, wbuf, sink->display);
-      }
-
-      gst_buffer_map (buffer, &src, GST_MAP_READ);
-      gst_buffer_fill (to_render, 0, src.data, src.size);
-      gst_buffer_unmap (buffer, &src);
-    }
   }
 
   /* drop double rendering */

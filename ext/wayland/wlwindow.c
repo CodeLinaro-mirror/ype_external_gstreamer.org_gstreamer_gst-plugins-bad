@@ -189,12 +189,12 @@ gst_wl_window_new_toplevel (GstWlDisplay * display, const GstVideoInfo * info)
     g_object_unref (window);
     return NULL;
   }
-
+#if 0 /* it will be set later*/
   /* set the initial size to be the same as the reported video size */
   width =
       gst_util_uint64_scale_int_round (info->width, info->par_n, info->par_d);
   gst_wl_window_set_render_rectangle (window, 0, 0, width, info->height);
-
+#endif
   return window;
 }
 
@@ -318,10 +318,6 @@ gst_wl_window_set_render_rectangle (GstWlWindow * window, gint x, gint y,
   window->render_rectangle.y = y;
   window->render_rectangle.w = w;
   window->render_rectangle.h = h;
-   /* video resolution is also changed*/
-  window->video_width = w;
-  window->video_height = h;
-
 
 
   /* position the area inside the parent - needs a parent commit to apply */
