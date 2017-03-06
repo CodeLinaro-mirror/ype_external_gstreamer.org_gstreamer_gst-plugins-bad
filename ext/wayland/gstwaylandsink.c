@@ -700,8 +700,8 @@ gst_wayland_sink_create_wl_buffer(GstWaylandSink *sink, GstIonBufFdMeta *ionBufF
     EGL_DMA_BUF_PLANE1_FD_EXT, 0,
     EGL_DMA_BUF_PLANE1_OFFSET_EXT, 0,
     EGL_NONE};
-  int w = sink->window->video_width;
-  int h = sink->window->video_height;
+  int w = sink->video_info.width;
+  int h = sink->video_info.height;
 
   attribs[1]  = w;
   attribs[3]  = h;
