@@ -34,7 +34,8 @@ GType
 gst_ionBufFd_meta_api_get_type (void)
 {
   static volatile GType type;
-  static const gchar *tags[] = { NULL };
+  static const gchar *tags[] = { GST_META_TAG_VIDEO_STR,
+      GST_META_TAG_MEMORY_STR, NULL };
   if (g_once_init_enter (&type)) {
     GType _type = gst_meta_api_type_register ("ION_BUF_FD_META_API", tags);
     g_once_init_leave (&type, _type);
