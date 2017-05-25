@@ -421,8 +421,6 @@ gst_wayland_sink_change_state (GstElement * element, GstStateChange transition)
          * object.
          */
 
-        if (sink->buffer_table)
-          g_hash_table_remove_all(sink->buffer_table);
         if (sink->egldpy) {
           eglTerminate(sink->egldpy);
           sink->egldpy = EGL_NO_DISPLAY;
@@ -778,14 +776,14 @@ gst_wayland_sink_render (GstBaseSink * bsink, GstBuffer * buffer)
          gst_wl_window_set_render_rectangle (sink->window,
             render_rectangle->x, render_rectangle->y, info->width, info->height);
      else
-	 gst_wl_window_set_render_rectangle (sink->window,
+        gst_wl_window_set_render_rectangle (sink->window,
             render_rectangle->x, render_rectangle->y, render_rectangle->w, render_rectangle->h);
   }
   /* drop buffers until we get a frame callback */
   if (g_atomic_int_get (&sink->redraw_pending) == TRUE)
   {
-	GST_WARNING_OBJECT (sink,"drop buffers until we get a frame callback");
-	 // goto done;
+    GST_WARNING_OBJECT (sink,"drop buffers until we get a frame callback");
+    // goto done;
   }
 
   /* make sure that the application has called set_render_rectangle() */
