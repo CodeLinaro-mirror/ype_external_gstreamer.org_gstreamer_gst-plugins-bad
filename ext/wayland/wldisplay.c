@@ -163,6 +163,8 @@ registry_handle_global (void *data, struct wl_registry *registry,
     wl_shm_add_listener (self->shm, &shm_listener, self);
   } else if (g_strcmp0 (interface, "wl_scaler") == 0) {
     self->scaler = wl_registry_bind (registry, id, &wl_scaler_interface, 2);
+  } else if (g_strcmp0 (interface, "ivi_application") == 0) {
+    self->ivi_application = wl_registry_bind(registry, id, &ivi_application_interface, 1);
   }
 }
 

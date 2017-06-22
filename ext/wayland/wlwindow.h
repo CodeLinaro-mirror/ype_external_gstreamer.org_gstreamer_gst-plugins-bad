@@ -49,6 +49,7 @@ struct _GstWlWindow
   struct wl_subsurface *video_subsurface;
   struct wl_viewport *video_viewport;
   struct wl_shell_surface *shell_surface;
+  struct ivi_surface *ivi_surface;
 
   /* the size and position of the area_(sub)surface */
   GstVideoRectangle render_rectangle;
