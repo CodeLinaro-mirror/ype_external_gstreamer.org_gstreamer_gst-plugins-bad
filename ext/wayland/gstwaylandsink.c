@@ -738,6 +738,7 @@ gst_wayland_sink_render (GstBaseSink * bsink, GstBuffer * buffer)
   GstBuffer *to_render;
   GstWlBuffer *wlbuffer;
   GstFlowReturn ret = GST_FLOW_OK;
+  GstMemory *memory = NULL;
 
 #if defined(USE_OMX_TARGET_VENUS)
   GstIonBufFdMeta *ionBufFdMeta;
@@ -863,6 +864,18 @@ gst_wayland_sink_render (GstBaseSink * bsink, GstBuffer * buffer)
          key = ((gint64)(ionBufFdMeta->fd & 0xFFFFFFFF) << 32) | (ionBufFdMeta->offset & 0xFFFFFFFF);
          GST_LOG_OBJECT (sink, "egl buffer %p fd %d offset %d ", buffer,ionBufFdMeta->fd,ionBufFdMeta->offset);
          gstwlbuf = (GstWlBuffer *) g_hash_table_lookup(sink->buffer_table, &key);
+         /* the underlying memory may be changed when the new gstbuffer
+          * has same fd and offset of an old gstbuffer to which a gstwlbuf
+          * was related */
+         if (gst_buffer_n_memory (buffer)) {
+           memory = gst_buffer_get_memory (buffer, 0);
+           if (gstwlbuf && gstwlbuf->memory != memory) {
+             g_hash_table_remove (sink->buffer_table, &key);
+             gstwlbuf = NULL;
+           }
+         }
+         if (memory)
+           gst_memory_unref (memory);
          if (!gstwlbuf) {
            /* create a new wl_buffer */
            gint64 *bufkey = g_malloc(sizeof(*bufkey));
@@ -871,6 +884,7 @@ gst_wayland_sink_render (GstBaseSink * bsink, GstBuffer * buffer)
            if (wbuf)
            {
               gstwlbuf = gst_buffer_add_eglwl_buffer (buffer, wbuf, sink->display);
+              gstwlbuf->memory = memory;
               g_hash_table_insert(sink->buffer_table, bufkey, gstwlbuf);
            } else {
               /* to do :*/
