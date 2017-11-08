@@ -81,6 +81,10 @@ gst_wl_display_finalize (GObject * gobject)
   if (self->shell)
     wl_shell_destroy (self->shell);
 
+#ifdef USE_GBM
+  if (self->gbmbuf)
+     gbm_buffer_backend_destroy(self->gbmbuf);
+#endif
   if (self->compositor)
     wl_compositor_destroy (self->compositor);
 
@@ -166,6 +170,14 @@ registry_handle_global (void *data, struct wl_registry *registry,
   } else if (g_strcmp0 (interface, "ivi_application") == 0) {
     self->ivi_application = wl_registry_bind(registry, id, &ivi_application_interface, 1);
   }
+#ifdef USE_GBM
+  else if (g_strcmp0 (interface, "gbm_buffer_backend") == 0) {
+      GST_LOG("GBM BUF Interface registry");
+      /*Adding gbm_buffer here*/
+      self->gbmbuf = wl_registry_bind(registry, id,
+                   &gbm_buffer_backend_interface, 1);
+  }
+#endif
 }
 
 static const struct wl_registry_listener registry_listener = {
@@ -253,7 +265,12 @@ gst_wl_display_new_existing (struct wl_display * display,
       return NULL;
     }
   }
-
+#ifdef USE_GBM
+  if (!self->gbmbuf) {
+    GST_ERROR("missing wayland gbmbuf");
+    return NULL;
+  }
+#endif
   /* verify we got all the required interfaces */
 #define VERIFY_INTERFACE_EXISTS(var, interface) \
   if (!self->var) { \

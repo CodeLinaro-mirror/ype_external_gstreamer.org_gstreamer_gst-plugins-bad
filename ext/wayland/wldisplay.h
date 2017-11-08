@@ -24,6 +24,10 @@
 #include <gst/gst.h>
 #include <wayland-client.h>
 #include "scaler-client-protocol.h"
+
+#ifdef USE_GBM
+#include "gbm-buffer-backend-client-protocol.h"
+#endif
 #include "ivi-application-client-protocol.h"
 
 G_BEGIN_DECLS
@@ -57,6 +61,10 @@ struct _GstWlDisplay
   struct wl_scaler *scaler;
   struct ivi_application *ivi_application;
   GArray *shm_formats;
+
+#ifdef USE_GBM
+  struct gbm_buffer_backend *gbmbuf;
+#endif
 
   /* private */
   gboolean own_display;

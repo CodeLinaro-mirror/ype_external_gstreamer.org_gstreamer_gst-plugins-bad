@@ -33,8 +33,8 @@
 
 #include <gst/gst.h>
 #include <gst/video/gstvideometa.h>
-
 G_BEGIN_DECLS
+
 
 struct _GstIonBufFdMeta {
   GstMeta meta;
@@ -49,6 +49,13 @@ struct _GstIonBufFdMeta {
   unsigned int size;
   /** ubwc flag **/
   gboolean ubwc;
+
+#ifdef USE_GBM
+  int meta_fd;
+  unsigned int width;
+  unsigned int height;
+  unsigned int format;
+#endif
 };
 
 typedef struct _GstIonBufFdMeta GstIonBufFdMeta;
@@ -61,11 +68,17 @@ const GstMetaInfo * gst_ionBufFd_meta_get_info (void);
   ((GstIonBufFdMeta*)gst_buffer_get_meta((b),ION_BUF_FD_META_API_TYPE))
 #define ION_BUF_FD_META_INFO (gst_ionBufFd_meta_get_info ())
 
+#ifdef USE_GBM
+GstIonBufFdMeta *
+gst_buffer_add_ionbuf_meta(GstBuffer * buffer, int fd, unsigned int offset, unsigned int size, gboolean ubwc, int meta_fd, unsigned int width, unsigned int height, unsigned int format);
+#else
 /**MSM 8996: Update type of "fd" to correct "signed int" type to support the
   * new updates at msm-omx decoder.
 */
 GstIonBufFdMeta * gst_buffer_add_ionbuf_meta (GstBuffer * buffer,
-						int fd, unsigned int offset, unsigned int size, gboolean ubwc);
+                                               int fd, unsigned int offset, unsigned int size, gboolean ubwc);
+#endif
+
 
 G_END_DECLS
 

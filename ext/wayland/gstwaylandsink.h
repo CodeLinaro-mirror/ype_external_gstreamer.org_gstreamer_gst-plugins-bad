@@ -82,6 +82,10 @@ struct _GstWaylandSink
   gboolean redraw_pending;
   GMutex render_lock;
   GstBuffer *last_buffer;
+#ifdef USE_GBM
+  int metadata_fd;
+  struct gbm_bo * bo;
+#endif
 };
 
 struct _GstWaylandSinkClass

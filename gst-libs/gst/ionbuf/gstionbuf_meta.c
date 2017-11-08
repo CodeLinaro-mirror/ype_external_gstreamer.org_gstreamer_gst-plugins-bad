@@ -53,6 +53,13 @@ ionBufFd_meta_init (GstMeta * meta, gpointer params, GstBuffer * buffer)
   newmeta->size = 0;
   newmeta->ubwc = 0;
 
+#ifdef USE_GBM
+  newmeta->meta_fd = 0;
+  newmeta->width = 0;
+  newmeta->height = 0;
+  newmeta->format=0;
+#endif
+
   return TRUE;
 }
 
@@ -68,7 +75,11 @@ ionBufFd_meta_transform (GstBuffer * transbuf, GstMeta * meta,
 {
   GstIonBufFdMeta *newmeta = (GstIonBufFdMeta *) meta;
   gst_buffer_add_ionbuf_meta (transbuf, newmeta->fd, newmeta->offset,
-				newmeta->size, newmeta->ubwc);
+#ifdef USE_GBM
+                newmeta->size, newmeta->ubwc, newmeta->meta_fd, newmeta->width, newmeta->height, newmeta->format);
+#else
+                newmeta->size, newmeta->ubwc);
+#endif
   return TRUE;
 }
 
@@ -94,7 +105,11 @@ gst_ionBufFd_meta_get_info (void)
  ******************************************************************************/
 GstIonBufFdMeta *
 gst_buffer_add_ionbuf_meta (GstBuffer * buffer, int fd,
-			      unsigned int offset, unsigned int size, gboolean ubwc)
+#ifdef USE_GBM
+                  unsigned int offset, unsigned int size, gboolean ubwc, int meta_fd, unsigned int width, unsigned int height, unsigned int format)
+#else
+                  unsigned int offset, unsigned int size, gboolean ubwc)
+#endif
 {
   GstIonBufFdMeta *meta;
   g_return_val_if_fail (GST_IS_BUFFER (buffer), NULL);
@@ -108,8 +123,19 @@ gst_buffer_add_ionbuf_meta (GstBuffer * buffer, int fd,
 
   meta->ubwc = ubwc;
 
+#ifdef USE_GBM
+  meta->meta_fd = meta_fd;
+  meta->width = width;
+  meta->height = height;
+  meta->format = format;
+  //added
+
+  GST_DEBUG("Adding ionBufFd metadata fd %d, offset %u, size %u, ubwc %d, meta_fd %d, width %u, height %u, format %d", fd, offset,
+       size, ubwc, meta_fd, width, height, format);
+#else
   GST_DEBUG("Adding ionBufFd metadata fd %d, offset %u, size %u, ubwc %d", fd, offset,
-	   size, ubwc);
+          size, ubwc);
+#endif
 
   return meta;
 }
