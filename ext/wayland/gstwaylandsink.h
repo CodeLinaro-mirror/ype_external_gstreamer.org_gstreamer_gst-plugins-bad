@@ -34,6 +34,7 @@
 #include <wayland-egl.h>
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
+#include <EGL/eglwaylandext.h>
 
 
 #include "wldisplay.h"
