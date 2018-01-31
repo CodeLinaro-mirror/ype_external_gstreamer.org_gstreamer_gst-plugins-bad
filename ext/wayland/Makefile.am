@@ -23,12 +23,13 @@ libgstwaylandsink_la_LIBADD = \
 	$(GST_PLUGINS_BASE_LIBS) \
 	-lgstvideo-$(GST_API_VERSION) \
 	-lEGL \
-	-lgbm \
-	-ldrm \
 	-lgstallocators-$(GST_API_VERSION) \
 	$(WAYLAND_EGL_LIBS) \
 	$(top_builddir)/gst-libs/gst/ionbuf/libgstionbuf-$(GST_API_VERSION).la \
 	$(top_builddir)/gst-libs/gst/wayland/libgstwayland-$(GST_API_VERSION).la
+if HAVE_GBM_BUFFER_BACKEND
+libgstwaylandsink_la_LIBADD += -lgbm -ldrm
+endif
 libgstwaylandsink_la_LDFLAGS = $(GST_PLUGIN_LDFLAGS)
 libgstwaylandsink_la_LIBTOOLFLAGS = $(GST_PLUGIN_LIBTOOLFLAGS)
 
