@@ -795,7 +795,8 @@ gst_wayland_sink_create_wl_buffer_gbm (GstWaylandSink *sink, GstIonBufFdMeta *io
            guint32 format = gst_video_format_to_fourcc (sink->video_info.finfo->format);
            GST_LOG("Format : %u",gst_video_format_to_fourcc (sink->video_info.finfo->format));
            GST_LOG("width: %d, height : %d",sink->video_info.width, sink->video_info.height);
-		gbm_buffer_params_create(params, ionBufFdMeta->fd, ionBufFdMeta->meta_fd, sink->video_info.width, sink->video_info.height,format, 0);
+		gbm_buffer_params_create(params, ionBufFdMeta->fd, ionBufFdMeta->meta_fd,
+        sink->video_info.width, sink->video_info.height,format, GBM_BUFFER_PARAMS_FLAGS_Y_INVERT);
 		//0x3231564E -> fourcc value for NV12
 		GST_LOG("waiting for callback from gbm_buffer_params_create()");
 	}
