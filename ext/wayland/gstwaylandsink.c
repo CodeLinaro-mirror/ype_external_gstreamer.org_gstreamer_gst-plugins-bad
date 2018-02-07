@@ -782,32 +782,36 @@ static const struct gbm_buffer_params_listener gbmbuf_params_listener = {
 static struct GstWlBuffer*
 gst_wayland_sink_create_wl_buffer_gbm (GstWaylandSink *sink, GstIonBufFdMeta *ionBufFdMeta)
 {
-	char * depth_flag;
-	GstWlBuffer * self;
-	int i=0;
-	self = g_object_new (GST_TYPE_WL_BUFFER, NULL);
-	if(sink->display->gbmbuf)
-	{
+        char * depth_flag;
+        GstWlBuffer * self;
+        int i=0;
+        self = g_object_new (GST_TYPE_WL_BUFFER, NULL);
+        if (sink->display->gbmbuf) {
            struct gbm_buffer_params *params = gbm_buffer_backend_create_params(sink->display->gbmbuf);
            gbm_buffer_params_add_listener(params, &gbmbuf_params_listener, self);
 
-	   GST_LOG("Fd : %d, Meta Fd : %d",ionBufFdMeta->fd, ionBufFdMeta->meta_fd);
+           GST_LOG("Fd : %d, Meta Fd : %d",ionBufFdMeta->fd, ionBufFdMeta->meta_fd);
            guint32 format = gst_video_format_to_fourcc (sink->video_info.finfo->format);
            GST_LOG("Format : %u",gst_video_format_to_fourcc (sink->video_info.finfo->format));
            GST_LOG("width: %d, height : %d",sink->video_info.width, sink->video_info.height);
-		gbm_buffer_params_create(params, ionBufFdMeta->fd, ionBufFdMeta->meta_fd,
-        sink->video_info.width, sink->video_info.height,format, GBM_BUFFER_PARAMS_FLAGS_Y_INVERT);
-		//0x3231564E -> fourcc value for NV12
-		GST_LOG("waiting for callback from gbm_buffer_params_create()");
-	}
+           gbm_buffer_params_create(params, ionBufFdMeta->fd, ionBufFdMeta->meta_fd,
+                sink->video_info.width, sink->video_info.height,format,GBM_BUFFER_PARAMS_FLAGS_Y_INVERT);
+           GST_LOG("waiting for callback from gbm_buffer_params_create()");
+        }
         wl_display_roundtrip (sink->display->display);
 
         if (gst_wl_display_roundtrip (sink->display->display) < 0) {
            GST_LOG("gst_wayland_sink_create_wl_buffer_gbm::Failed at wl_display_roundtrip\n");
            return NULL;
-	  }
-	GST_LOG("GST wl_buffer id : %p",self->wlbuffer);
-	return self;
+        }
+
+        while((self->wlbuffer == NULL) && i < 6) {
+           usleep(5000);
+           i++;
+        }
+        GST_LOG("GST wl_buffer id : %p",self->wlbuffer);
+
+        return self;
 }
 #endif
 
