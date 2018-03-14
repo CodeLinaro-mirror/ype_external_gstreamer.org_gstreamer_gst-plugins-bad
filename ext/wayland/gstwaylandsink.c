@@ -779,13 +779,11 @@ static const struct gbm_buffer_params_listener gbmbuf_params_listener = {
 	gbmbuf_create_failed
 };
 
-static struct GstWlBuffer*
-gst_wayland_sink_create_wl_buffer_gbm (GstWaylandSink *sink, GstIonBufFdMeta *ionBufFdMeta)
+static void
+gst_wayland_sink_create_wl_buffer_gbm (GstWaylandSink *sink,GstWlBuffer * self, GstIonBufFdMeta *ionBufFdMeta)
 {
         char * depth_flag;
-        GstWlBuffer * self;
         int i=0;
-        self = g_object_new (GST_TYPE_WL_BUFFER, NULL);
         if (sink->display->gbmbuf) {
            struct gbm_buffer_params *params = gbm_buffer_backend_create_params(sink->display->gbmbuf);
            gbm_buffer_params_add_listener(params, &gbmbuf_params_listener, self);
@@ -809,9 +807,10 @@ gst_wayland_sink_create_wl_buffer_gbm (GstWaylandSink *sink, GstIonBufFdMeta *io
            usleep(5000);
            i++;
         }
-        GST_LOG("GST wl_buffer id : %p",self->wlbuffer);
 
-        return self;
+        if (self->wlbuffer == NULL)
+          GST_WARNING("time out while waiting for wlbuffer being created for gbm backend ");
+        return;
 }
 #endif
 
@@ -958,26 +957,40 @@ gst_wayland_sink_render (GstBaseSink * bsink, GstBuffer * buffer)
          if (!gstwlbuf) {
            /* create a new wl_buffer */
            gint64 *bufkey = g_malloc(sizeof(*bufkey));
-		   gstwlbuf = (GstWlBuffer *) gst_wayland_sink_create_wl_buffer_gbm(sink, ionBufFdMeta);
+           gstwlbuf = g_object_new (GST_TYPE_WL_BUFFER, NULL);
            *bufkey = key;
-           if (gstwlbuf->wlbuffer)
-           {
+
+           gst_wayland_sink_create_wl_buffer_gbm(sink,gstwlbuf, ionBufFdMeta);
+
+           if (gstwlbuf->wlbuffer) {
               gst_buffer_add_gbm_wl_buffer (buffer, NULL, sink->display,gstwlbuf);
               g_hash_table_insert(sink->buffer_table, bufkey, gstwlbuf);
            } else {
-              /* to do :*/
-              goto no_wl_buffer;
+              g_hash_table_insert(sink->buffer_table, bufkey, gstwlbuf);
+              GST_WARNING_OBJECT (sink,
+               " we can not get the wl buffer in time, ignore it");
+             goto done;
            }
          } else {
-           /* if we render the same buffer continuously */
-           if(gstwlbuf->used_by_compositor ==TRUE)
-           {
+          if (!gstwlbuf->display) {
+              /*wlbuffer is not created successfully in time*/
+              if (!gstwlbuf->wlbuffer)
+                 gst_wayland_sink_create_wl_buffer_gbm(sink,gstwlbuf, ionBufFdMeta);
+
+              if (gstwlbuf->wlbuffer) {
+                 gst_buffer_add_gbm_wl_buffer (buffer, NULL, sink->display,gstwlbuf);
+              } else {
+                 GST_WARNING_OBJECT (sink,
+                   " we can not get the wl buffer in time, ignore it");
+                 goto done;
+              }
+           } else if (gstwlbuf->used_by_compositor == TRUE) {
+             /* if we render the same buffer continuously */
              GST_WARNING_OBJECT (sink,
                "the last same buffer is still in rendering (e.g. changing video rate)");
              goto done;
-           }
-           /* update userdata */
-           gst_buffer_set_gbm_wl_buffer (gstwlbuf,buffer);
+           } else  /* update userdata */
+             gst_buffer_set_gbm_wl_buffer (gstwlbuf,buffer);
          }
          if (gstwlbuf) {
             to_render = buffer;
