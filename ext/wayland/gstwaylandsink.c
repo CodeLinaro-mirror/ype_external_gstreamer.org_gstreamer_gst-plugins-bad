@@ -953,6 +953,18 @@ gst_wayland_sink_render (GstBaseSink * bsink, GstBuffer * buffer)
          key = ((gint64)(ionBufFdMeta->fd & 0xFFFFFFFF) << 32) | (ionBufFdMeta->meta_fd & 0xFFFFFFFF);
          GST_LOG_OBJECT (sink, "gbm buffer %p fd %d meta_fd %d ", buffer,ionBufFdMeta->fd,ionBufFdMeta->meta_fd);
          gstwlbuf = (GstWlBuffer *) g_hash_table_lookup(sink->buffer_table, &key);
+         /* the underlying memory may be changed when the new gstbuffer
+          * has same fd and offset of an old gstbuffer to which a gstwlbuf
+          * was related */
+         if (gst_buffer_n_memory (buffer)) {
+           memory = gst_buffer_get_memory (buffer, 0);
+           if (gstwlbuf && gstwlbuf->memory != memory) {
+             g_hash_table_remove (sink->buffer_table, &key);
+             gstwlbuf = NULL;
+           }
+         }
+         if (memory)
+           gst_memory_unref (memory);
 
          if (!gstwlbuf) {
            /* create a new wl_buffer */
@@ -964,6 +976,7 @@ gst_wayland_sink_render (GstBaseSink * bsink, GstBuffer * buffer)
 
            if (gstwlbuf->wlbuffer) {
               gst_buffer_add_gbm_wl_buffer (buffer, NULL, sink->display,gstwlbuf);
+              gstwlbuf->memory = memory;
               g_hash_table_insert(sink->buffer_table, bufkey, gstwlbuf);
            } else {
               g_hash_table_insert(sink->buffer_table, bufkey, gstwlbuf);
