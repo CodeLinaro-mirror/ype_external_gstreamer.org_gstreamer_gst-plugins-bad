@@ -52,6 +52,9 @@
 
 #include <gst/wayland/wayland.h>
 #include <gst/video/videooverlay.h>
+#include <gbm_priv.h>
+#include <gbm.h>
+#include <msmgbm.h>
 #define USE_OMX_TARGET_VENUS
 /* signals */
 enum
@@ -64,7 +67,8 @@ enum
 enum
 {
   PROP_0,
-  PROP_DISPLAY
+  PROP_DISPLAY,
+  PROP_DISABLE_UBWC,
 };
 
 GST_DEBUG_CATEGORY (gstwayland_debug);
@@ -187,6 +191,10 @@ gst_wayland_sink_class_init (GstWaylandSinkClass * klass)
       g_param_spec_string ("display", "Wayland Display name", "Wayland "
           "display name to connect to, if not supplied via the GstContext",
           NULL, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
+  g_object_class_install_property (gobject_class, PROP_DISABLE_UBWC,
+      g_param_spec_boolean ("disable-ubwc", "Disable UBWC",
+          "Disable UBWC in the video sink",
+          FALSE, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
 }
 
 static void
@@ -208,6 +216,11 @@ gst_wayland_sink_get_property (GObject * object,
       g_value_set_string (value, sink->display_name);
       GST_OBJECT_UNLOCK (sink);
       break;
+    case PROP_DISABLE_UBWC:
+      GST_OBJECT_LOCK (sink);
+      g_value_set_boolean (value, sink->disable_ubwc);
+      GST_OBJECT_UNLOCK (sink);
+      break;
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
       break;
@@ -224,6 +237,11 @@ gst_wayland_sink_set_property (GObject * object,
     case PROP_DISPLAY:
       GST_OBJECT_LOCK (sink);
       sink->display_name = g_value_dup_string (value);
+      GST_OBJECT_UNLOCK (sink);
+      break;
+    case PROP_DISABLE_UBWC:
+      GST_OBJECT_LOCK (sink);
+      sink->disable_ubwc = g_value_get_boolean (value);
       GST_OBJECT_UNLOCK (sink);
       break;
     default:
@@ -475,7 +493,7 @@ gst_wayland_sink_get_caps (GstBaseSink * bsink, GstCaps * filter)
     GValue list = G_VALUE_INIT;
     GValue value = G_VALUE_INIT;
     GArray *formats;
-    gint i,bHaveNV12 = FALSE;
+    gint i, ubwc_status, bHaveNV12 = FALSE;
     enum wl_shm_format fmt, format;
     GstVideoInfo info;
     GstStructure *structure;
@@ -484,6 +502,10 @@ gst_wayland_sink_get_caps (GstBaseSink * bsink, GstCaps * filter)
     g_value_init (&list, GST_TYPE_LIST);
     g_value_init (&value, G_TYPE_STRING);
 
+    // check UBWC status from graphic
+    ubwc_status = is_ubwc_enabled(GBM_FORMAT_NV12,
+                    GBM_BO_USAGE_UBWC_ALIGNED_QTI | GBM_BO_USAGE_HW_RENDERING_QTI,
+                    0);
 #if (defined (USE_OMX_TARGET_VENUS))
     /*currently display wl_shm have the capacity of BGRA,BRGX and RGB16
      *(not including NV12).so waylandsink can only support system buffer
@@ -502,6 +524,13 @@ gst_wayland_sink_get_caps (GstBaseSink * bsink, GstCaps * filter)
     if (!bHaveNV12) {
         g_value_set_string (&value, gst_wl_shm_format_to_string (WL_SHM_FORMAT_NV12));
         gst_value_list_append_value (&list, &value);
+    }
+
+    // Add NV12_UBWC format string
+    if (ubwc_status && !sink->disable_ubwc) {
+      g_value_set_string (&value,
+              gst_video_format_to_string (GST_VIDEO_FORMAT_NV12_UBWC));
+      gst_value_list_append_value (&list, &value);
     }
 #else
     formats = sink->display->shm_formats;
@@ -788,18 +817,17 @@ gst_wayland_sink_create_wl_buffer_gbm (GstWaylandSink *sink,GstWlBuffer * self, 
            struct gbm_buffer_params *params = gbm_buffer_backend_create_params(sink->display->gbmbuf);
            gbm_buffer_params_add_listener(params, &gbmbuf_params_listener, self);
 
-           GST_LOG("Fd : %d, Meta Fd : %d",ionBufFdMeta->fd, ionBufFdMeta->meta_fd);
+           GST_DEBUG_OBJECT(self, "Fd : %d, Meta Fd : %d",ionBufFdMeta->fd, ionBufFdMeta->meta_fd);
            guint32 format = gst_video_format_to_fourcc (sink->video_info.finfo->format);
-           GST_LOG("Format : %u",gst_video_format_to_fourcc (sink->video_info.finfo->format));
-           GST_LOG("width: %d, height : %d",sink->video_info.width, sink->video_info.height);
+           GST_DEBUG_OBJECT(self, "width: %d, height : %d",sink->video_info.width, sink->video_info.height);
            gbm_buffer_params_create(params, ionBufFdMeta->fd, ionBufFdMeta->meta_fd,
                 sink->video_info.width, sink->video_info.height,format,GBM_BUFFER_PARAMS_FLAGS_Y_INVERT);
-           GST_LOG("waiting for callback from gbm_buffer_params_create()");
+           GST_DEBUG_OBJECT(self, "waiting for callback from gbm_buffer_params_create()");
         }
         wl_display_roundtrip (sink->display->display);
 
         if (gst_wl_display_roundtrip (sink->display->display) < 0) {
-           GST_LOG("gst_wayland_sink_create_wl_buffer_gbm::Failed at wl_display_roundtrip\n");
+           GST_ERROR_OBJECT(self, "gst_wayland_sink_create_wl_buffer_gbm::Failed at wl_display_roundtrip\n");
            return NULL;
         }
 
@@ -809,7 +837,7 @@ gst_wayland_sink_create_wl_buffer_gbm (GstWaylandSink *sink,GstWlBuffer * self, 
         }
 
         if (self->wlbuffer == NULL)
-          GST_WARNING("time out while waiting for wlbuffer being created for gbm backend ");
+          GST_WARNING_OBJECT(self, "time out while waiting for wlbuffer being created for gbm backend ");
         return;
 }
 #endif
