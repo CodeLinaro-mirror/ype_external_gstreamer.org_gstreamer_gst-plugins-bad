@@ -277,6 +277,7 @@ gst_wl_window_resize_video_surface (GstWlWindow * window, gboolean commit)
   GstVideoRectangle src = { 0, };
   GstVideoRectangle dst = { 0, };
   GstVideoRectangle res;
+  struct wl_region *region;
 
   /* center the video_subsurface inside area_subsurface */
   src.w = window->video_width;
@@ -288,14 +289,17 @@ gst_wl_window_resize_video_surface (GstWlWindow * window, gboolean commit)
   wl_subsurface_set_position (window->video_subsurface, res.x, res.y);
   wl_viewport_set_destination (window->video_viewport, res.w, res.h);
 
+  region = wl_compositor_create_region (window->display->compositor);
+  wl_region_add (region, 0, 0, res.w, res.h);
+  wl_surface_set_opaque_region (window->video_surface, region);
+  wl_region_destroy (region);
+
   if (commit) {
     wl_surface_damage (window->video_surface, 0, 0, res.w, res.h);
     wl_surface_commit (window->video_surface);
   }
 
   if (gst_wl_window_is_toplevel (window)) {
-    struct wl_region *region;
-
     region = wl_compositor_create_region (window->display->compositor);
     wl_region_add (region, 0, 0, window->render_rectangle.w,
         window->render_rectangle.h);
