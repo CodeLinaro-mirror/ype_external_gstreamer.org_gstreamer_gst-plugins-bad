@@ -2160,6 +2160,7 @@ AG_GST_CHECK_FEATURE(DIRECTFB, [directfb], dfbvideosink , [
   ])
 ])
 
+HAVE_GBM_BUFFER_BACKEND=NO
 dnl **** Wayland ****
 translit(dnm, m, l) AM_CONDITIONAL(USE_WAYLAND, true)
 AC_PATH_PROG([wayland_scanner], [wayland-scanner])
@@ -2176,7 +2177,6 @@ AG_GST_CHECK_FEATURE(WAYLAND, [wayland sink], wayland , [
       if [ test x$protocol_xml_path != xno ]; then
         AC_CHECK_FILE(${protocol_xml_path}/gbm-buffer-backend.xml,
            [HAVE_GBM_BUFFER_BACKEND=yes], [HAVE_GBM_BUFFER_BACKEND=no])
-        AM_CONDITIONAL(HAVE_GBM_BUFFER_BACKEND, test "x$HAVE_GBM_BUFFER_BACKEND" = "xyes")
       else
         AC_MSG_RESULT([no gbm-buffer-backend.xml found])
       fi
@@ -2189,6 +2189,7 @@ AG_GST_CHECK_FEATURE(WAYLAND, [wayland sink], wayland , [
     [ HAVE_WAYLAND="no"
   ])
 ])
+AM_CONDITIONAL(HAVE_GBM_BUFFER_BACKEND, test "x$HAVE_GBM_BUFFER_BACKEND" = "xyes")
 
 dnl **** WebP ****
 translit(dnm, m, l) AM_CONDITIONAL(USE_WEBP, true)
