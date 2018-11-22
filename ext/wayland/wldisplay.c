@@ -75,6 +75,12 @@ gst_wl_display_finalize (GObject * gobject)
   g_hash_table_unref (self->buffers);
   g_mutex_clear (&self->buffers_mutex);
 
+  if (self->viewporter)
+    wp_viewporter_destroy (self->viewporter);
+
+  if (self->scaler)
+    wl_scaler_destroy (self->scaler);
+
   if (self->shm)
     wl_shm_destroy (self->shm);
 
@@ -169,6 +175,8 @@ registry_handle_global (void *data, struct wl_registry *registry,
     self->scaler = wl_registry_bind (registry, id, &wl_scaler_interface, 2);
   } else if (g_strcmp0 (interface, "ivi_application") == 0) {
     self->ivi_application = wl_registry_bind(registry, id, &ivi_application_interface, 1);
+  } else if (g_strcmp0 (interface, "wp_viewporter") == 0) {
+    self->viewporter = wl_registry_bind (registry, id, &wp_viewporter_interface, 1);
   }
 #ifdef USE_GBM
   else if (g_strcmp0 (interface, "gbm_buffer_backend") == 0) {
@@ -285,9 +293,15 @@ gst_wl_display_new_existing (struct wl_display * display,
   VERIFY_INTERFACE_EXISTS (subcompositor, "wl_subcompositor");
   VERIFY_INTERFACE_EXISTS (shell, "wl_shell");
   VERIFY_INTERFACE_EXISTS (shm, "wl_shm");
-  VERIFY_INTERFACE_EXISTS (scaler, "wl_scaler");
+//for we supports one of viewporter or scaler, so remove below check
+//  VERIFY_INTERFACE_EXISTS (scaler, "wl_scaler");
 
 #undef VERIFY_INTERFACE_EXISTS
+
+  if (!self->viewporter && !self->scaler) {
+    g_warning ("Wayland compositor is missing the ability of scale, "
+        "video display may not work properly");
+  }
 
   self->thread = g_thread_try_new ("GstWlDisplay", gst_wl_display_thread_run,
       self, &err);

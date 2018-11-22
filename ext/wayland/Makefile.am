@@ -8,7 +8,8 @@ libgstwaylandsink_la_SOURCES =  \
 	wlwindow.c \
 	wlvideoformat.c \
 	scaler-protocol.c \
-	ivi-application-protocol.c
+	ivi-application-protocol.c \
+	viewporter-protocol.c
 
 if HAVE_GBM_BUFFER_BACKEND
 libgstwaylandsink_la_SOURCES +=	gbm-buffer-backend-protocol.c
@@ -41,14 +42,15 @@ noinst_HEADERS = \
 	wlwindow.h \
 	wlvideoformat.h \
 	scaler-client-protocol.h \
-	ivi-application-client-protocol.h
+	ivi-application-client-protocol.h \
+	viewporter-client-protocol.h
 
 if HAVE_GBM_BUFFER_BACKEND
 noinst_HEADERS += gbm-buffer-backend-client-protocol.h
 endif
 
-EXTRA_DIST = scaler.xml ivi-application.xml
-CLEANFILES = scaler-protocol.c scaler-client-protocol.h ivi-application-protocol.c ivi-application-client-protocol.h
+EXTRA_DIST = scaler.xml ivi-application.xml viewporter.xml
+CLEANFILES = scaler-protocol.c scaler-client-protocol.h ivi-application-protocol.c ivi-application-client-protocol.h viewporter-protocol.c viewporter-client-protocol.h
 
 if HAVE_GBM_BUFFER_BACKEND
 EXTRA_DIST += gbm-buffer-backend.xml
@@ -61,12 +63,12 @@ endif
 %-client-protocol.h : %.xml
 	$(wayland_scanner) client-header < $< > $@
 
-gstwaylandsink.c: scaler-client-protocol.h ivi-application-client-protocol.h
+gstwaylandsink.c: scaler-client-protocol.h ivi-application-client-protocol.h viewporter-client-protocol.h
 
-wlshmallocator.c: scaler-client-protocol.h ivi-application-client-protocol.h
+wlshmallocator.c: scaler-client-protocol.h ivi-application-client-protocol.h viewporter-client-protocol.h
 
-wlbuffer.c: scaler-client-protocol.h ivi-application-client-protocol.h
+wlbuffer.c: scaler-client-protocol.h ivi-application-client-protocol.h viewporter-client-protocol.h
 
-wldisplay.c: scaler-client-protocol.h ivi-application-client-protocol.h
+wldisplay.c: scaler-client-protocol.h ivi-application-client-protocol.h viewporter-client-protocol.h
 
-wlwindow.c: scaler-client-protocol.h ivi-application-client-protocol.h
+wlwindow.c: scaler-client-protocol.h ivi-application-client-protocol.h viewporter-client-protocol.h

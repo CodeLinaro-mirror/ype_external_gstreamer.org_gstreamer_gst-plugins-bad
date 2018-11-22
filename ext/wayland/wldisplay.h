@@ -24,6 +24,7 @@
 #include <gst/gst.h>
 #include <wayland-client.h>
 #include "scaler-client-protocol.h"
+#include "viewporter-client-protocol.h"
 
 #ifdef USE_GBM
 #include "gbm-buffer-backend-client-protocol.h"
@@ -59,6 +60,7 @@ struct _GstWlDisplay
   struct wl_shell *shell;
   struct wl_shm *shm;
   struct wl_scaler *scaler;
+  struct wp_viewporter *viewporter;
   struct ivi_application *ivi_application;
   GArray *shm_formats;
 

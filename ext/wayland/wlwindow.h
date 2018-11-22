@@ -45,9 +45,11 @@ struct _GstWlWindow
   struct wl_surface *area_surface;
   struct wl_subsurface *area_subsurface;
   struct wl_viewport *area_viewport;
+  struct wp_viewport *area_viewport_wp;
   struct wl_surface *video_surface;
   struct wl_subsurface *video_subsurface;
   struct wl_viewport *video_viewport;
+  struct wp_viewport *video_viewport_wp;
   struct wl_shell_surface *shell_surface;
   struct ivi_surface *ivi_surface;
 
@@ -57,6 +59,8 @@ struct _GstWlWindow
   gint video_width, video_height;
   /* the size of the video_(sub)surface */
   gint surface_width, surface_height;
+
+  gboolean no_border_update;
 };
 
 struct _GstWlWindowClass
