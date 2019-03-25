@@ -291,12 +291,18 @@ gst_wl_display_new_existing (struct wl_display * display,
 
   VERIFY_INTERFACE_EXISTS (compositor, "wl_compositor");
   VERIFY_INTERFACE_EXISTS (subcompositor, "wl_subcompositor");
-  VERIFY_INTERFACE_EXISTS (shell, "wl_shell");
   VERIFY_INTERFACE_EXISTS (shm, "wl_shm");
-//for we supports one of viewporter or scaler, so remove below check
-//  VERIFY_INTERFACE_EXISTS (scaler, "wl_scaler");
 
 #undef VERIFY_INTERFACE_EXISTS
+
+  if (!self->shell && !self->ivi_application) {
+    g_set_error (error, g_quark_from_static_string ("GstWlDisplay"), 0,
+        "Could not bind to wl_shell or ivi_application . Either it is not "
+        "implemented in the compositor, or the implemented version "
+        "doesn't match");
+    g_object_unref (self);
+    return NULL;
+  }
 
   if (!self->viewporter && !self->scaler) {
     g_warning ("Wayland compositor is missing the ability of scale, "
