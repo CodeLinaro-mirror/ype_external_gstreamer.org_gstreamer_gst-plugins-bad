@@ -2160,7 +2160,6 @@ AG_GST_CHECK_FEATURE(DIRECTFB, [directfb], dfbvideosink , [
   ])
 ])
 
-HAVE_GBM_BUFFER_BACKEND=NO
 dnl **** Wayland ****
 translit(dnm, m, l) AM_CONDITIONAL(USE_WAYLAND, true)
 AC_PATH_PROG([wayland_scanner], [wayland-scanner])
@@ -2170,15 +2169,14 @@ AG_GST_CHECK_FEATURE(WAYLAND, [wayland sink], wayland , [
       HAVE_WAYLAND="yes"
       saved_compiling=$cross_compiling
       cross_compiling=no
-      AC_ARG_WITH([protocal-xml-path],
-            AS_HELP_STRING([--with-protocal-xml-path],[path of weston xml files]),
-        [protocol_xml_path="$withval"], [protocol_xml_path="none"])
-      dnl Check for weston xml files
-      if [ test x$protocol_xml_path != xno ]; then
-        AC_CHECK_FILE(${protocol_xml_path}/gbm-buffer-backend.xml,
-           [HAVE_GBM_BUFFER_BACKEND=yes], [HAVE_GBM_BUFFER_BACKEND=no])
+      if [ ! -z ${STAGING_INCDIR} ]; then
+        AC_CHECK_FILE(${STAGING_INCDIR}/gbm.h,
+            [AC_DEFINE(USE_GBM, [], [define USE_GBM macro])
+            AC_SUBST(GBM_LDFLAG, -lgbm)
+            ],[])
       else
-        AC_MSG_RESULT([no gbm-buffer-backend.xml found])
+        AC_MSG_RESULT([without STAGING_INCDIR, may cause check result not
+                         credible])
       fi
       cross_compiling=$saved_compiling
     else
@@ -2189,7 +2187,6 @@ AG_GST_CHECK_FEATURE(WAYLAND, [wayland sink], wayland , [
     [ HAVE_WAYLAND="no"
   ])
 ])
-AM_CONDITIONAL(HAVE_GBM_BUFFER_BACKEND, test "x$HAVE_GBM_BUFFER_BACKEND" = "xyes")
 
 dnl **** WebP ****
 translit(dnm, m, l) AM_CONDITIONAL(USE_WEBP, true)

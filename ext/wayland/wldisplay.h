@@ -26,9 +26,7 @@
 #include "scaler-client-protocol.h"
 #include "viewporter-client-protocol.h"
 
-#ifdef USE_GBM
 #include "gbm-buffer-backend-client-protocol.h"
-#endif
 #include "ivi-application-client-protocol.h"
 
 G_BEGIN_DECLS
@@ -64,9 +62,7 @@ struct _GstWlDisplay
   struct ivi_application *ivi_application;
   GArray *shm_formats;
 
-#ifdef USE_GBM
   struct gbm_buffer_backend *gbmbuf;
-#endif
 
   /* private */
   gboolean own_display;

@@ -11,15 +11,10 @@ libgstwaylandsink_la_SOURCES =  \
 	ivi-application-protocol.c \
 	viewporter-protocol.c
 
-if HAVE_GBM_BUFFER_BACKEND
 libgstwaylandsink_la_SOURCES +=	gbm-buffer-backend-protocol.c
-endif
 
 libgstwaylandsink_la_CFLAGS = $(GST_CFLAGS) $(GST_PLUGINS_BASE_CFLAGS) \
                                $(WAYLAND_EGL_CFLAGS) $(GST_PLUGINS_BAD_CFLAGS)
-if HAVE_GBM_BUFFER_BACKEND
-libgstwaylandsink_la_CFLAGS += -DUSE_GBM
-endif
 libgstwaylandsink_la_LIBADD = \
 	$(GST_PLUGINS_BASE_LIBS) \
 	-lgstvideo-$(GST_API_VERSION) \
@@ -28,10 +23,7 @@ libgstwaylandsink_la_LIBADD = \
 	$(WAYLAND_EGL_LIBS) \
 	$(top_builddir)/gst-libs/gst/ionbuf/libgstionbuf-$(GST_API_VERSION).la \
 	$(top_builddir)/gst-libs/gst/wayland/libgstwayland-$(GST_API_VERSION).la
-if HAVE_GBM_BUFFER_BACKEND
-libgstwaylandsink_la_LIBADD += -lgbm -ldrm
-endif
-libgstwaylandsink_la_LDFLAGS = $(GST_PLUGIN_LDFLAGS)
+libgstwaylandsink_la_LDFLAGS = $(GST_PLUGIN_LDFLAGS) $(GBM_LDFLAG)
 libgstwaylandsink_la_LIBTOOLFLAGS = $(GST_PLUGIN_LIBTOOLFLAGS)
 
 noinst_HEADERS = \
@@ -45,17 +37,13 @@ noinst_HEADERS = \
 	ivi-application-client-protocol.h \
 	viewporter-client-protocol.h
 
-if HAVE_GBM_BUFFER_BACKEND
 noinst_HEADERS += gbm-buffer-backend-client-protocol.h
-endif
 
 EXTRA_DIST = scaler.xml ivi-application.xml viewporter.xml
 CLEANFILES = scaler-protocol.c scaler-client-protocol.h ivi-application-protocol.c ivi-application-client-protocol.h viewporter-protocol.c viewporter-client-protocol.h
 
-if HAVE_GBM_BUFFER_BACKEND
 EXTRA_DIST += gbm-buffer-backend.xml
 CLEANFILES += gbm-buffer-backend-protocol.c gbm-buffer-backend-client-protocol.h
-endif
 
 %-protocol.c : %.xml
 	$(wayland_scanner) code < $< > $@

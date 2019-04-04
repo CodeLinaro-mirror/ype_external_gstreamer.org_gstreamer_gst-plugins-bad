@@ -31,6 +31,10 @@
 #ifndef __GSTIONBUF_META_H__
 #define __GSTIONBUF_META_H__
 
+#ifdef HAVE_CONFIG_H
+#include <config.h>
+#endif
+
 #include <gst/gst.h>
 #include <gst/video/gstvideometa.h>
 G_BEGIN_DECLS
