@@ -148,9 +148,9 @@ static gboolean gst_wayland_sink_preroll (GstBaseSink * bsink,
     GstBuffer * buffer);
 
 //For still image SW dec, previously, use shm and pool mechanism, format is BGRA.
-//For BGRA, frame memory layout is same between still image SW dec and venus for most of cases.
+//For BGRA, frame memory layout is same between still image SW dec and hw dec for most of cases.
 //Now, use gbm instead of shm, and format is NV12(gbm not support BGRA). For most of cases, still image SW dec's
-//frame memory layout isn't same as venus NV12. Then, using pool mechanism still need memory copy.
+//frame memory layout isn't same as hw dec NV12. Then, using pool mechanism still need memory copy.
 //So, needn't pool mechanism.
 #ifndef DISABLE_SHM
 static gboolean
@@ -1097,10 +1097,10 @@ static GstBuffer * gbm_swframe_create(GstWaylandSink* sink, int idx)
   return NULL;
 }
 
-static int is_frame_from_nonqcom(GstWaylandSink* sink, GstBuffer* buf)
+static int is_frame_from_3rdparty_sw(GstWaylandSink* sink, GstBuffer* buf)
 {
   if (NULL != gst_buffer_get_ionfd_meta(buf)) {
-    //for qcom dec or filter, frame buf always attach ion
+    //for hw dec or filter, frame buf always attach ion
     return 0;
   }else{
     return 1;
@@ -1237,7 +1237,7 @@ gst_wayland_sink_render (GstBaseSink * bsink, GstBuffer * buffer)
     goto no_window_size;
 
 #ifdef DISABLE_SHM
-  if (sink->swframe_manager && is_frame_from_nonqcom(sink, buffer)) {
+  if (sink->swframe_manager && is_frame_from_3rdparty_sw(sink, buffer)) {
     int suc = 0;
     int idx = gbm_swframe_mem_require(sink);
     if (idx >= 0) {

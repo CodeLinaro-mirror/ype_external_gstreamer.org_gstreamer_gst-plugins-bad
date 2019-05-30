@@ -85,7 +85,7 @@ struct _GstWaylandSink
   GMutex render_lock;
   GstBuffer *last_buffer;
 
-  void * swframe_manager;//To manage those frame buffers which are from non-qcom software dec or filter
+  void * swframe_manager;//To manage those frame buffers which are from 3rd party software dec or filter
 };
 
 struct _GstWaylandSinkClass
