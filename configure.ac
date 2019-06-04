@@ -2169,7 +2169,7 @@ AG_GST_CHECK_FEATURE(WAYLAND, [wayland sink], wayland , [
       HAVE_WAYLAND="yes"
       saved_compiling=$cross_compiling
       cross_compiling=no
-      if [ ! -z ${STAGING_INCDIR} ]; then
+      if [ test ${STAGING_INCDIR} ]; then
         AC_CHECK_FILE(${STAGING_INCDIR}/gbm.h,
             [AC_DEFINE(USE_GBM, [], [define USE_GBM macro])
             AC_SUBST(GBM_LDFLAG, -lgbm)
