@@ -33,6 +33,7 @@
 
 GST_DEBUG_CATEGORY_EXTERN (gstwayland_debug);
 #define GST_CAT_DEFAULT gstwayland_debug
+#define AL(a,b) (((a)+(b)-1)&~((b)-1))
 
 G_DEFINE_TYPE (GstWlShmAllocator, gst_wl_shm_allocator, GST_TYPE_FD_ALLOCATOR);
 
@@ -216,6 +217,7 @@ gst_wl_shm_memory_construct_wl_buffer (GstMemory * mem, GstWlDisplay * display,
   g_return_val_if_fail (size <= memsize, NULL);
   g_return_val_if_fail (gst_wl_display_check_format_for_shm (display,
           GST_VIDEO_INFO_FORMAT (info)), NULL);
+  g_return_val_if_fail (gst_fd_memory_get_fd (mem) != -1, NULL);
 
   GST_DEBUG_OBJECT (display, "Creating wl_buffer from SHM of size %"
       G_GSSIZE_FORMAT " (%d x %d, stride %d), format %s", size, width, height,

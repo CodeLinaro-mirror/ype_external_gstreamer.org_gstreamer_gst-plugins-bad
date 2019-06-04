@@ -1975,7 +1975,9 @@ AG_GST_CHECK_FEATURE(GL, [gl elements], gl, [
 ])
 AM_CONDITIONAL(USE_GL, test "x$HAVE_GL" = "xyes")
 AM_CONDITIONAL(USE_OPENGL, test "x$GST_GL_HAVE_API_GL" = "x1")
-
+AC_SUBST(HAVE_GL)
+AC_SUBST(HAVE_EGL)
+AC_SUBST(HAVE_GLES2)
 dnl *** Vulkan ***
 translit(dnm, m, l) AM_CONDITIONAL(USE_VULKAN, true)
 AG_GST_CHECK_FEATURE(VULKAN, [Vulkan elements], vulkan, [
@@ -2584,6 +2586,7 @@ gst-libs/gst/wayland/Makefile
 gst-libs/gst/webrtc/Makefile
 gst-libs/gst/player/Makefile
 gst-libs/gst/audio/Makefile
+gst-libs/gst/ionbuf/Makefile
 gst-libs/gst/opencv/Makefile
 sys/Makefile
 sys/dshowdecwrapper/Makefile
@@ -2719,6 +2722,8 @@ pkgconfig/gstreamer-webrtc.pc
 pkgconfig/gstreamer-webrtc-uninstalled.pc
 pkgconfig/gstreamer-bad-audio.pc
 pkgconfig/gstreamer-bad-audio-uninstalled.pc
+pkgconfig/gstreamer-ionbuf.pc
+pkgconfig/gstreamer-ionbuf-uninstalled.pc
 tools/Makefile
 m4/Makefile
 )

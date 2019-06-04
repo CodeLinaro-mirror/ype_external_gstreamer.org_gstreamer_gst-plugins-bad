@@ -45,6 +45,7 @@ typedef struct _GstWlShmAllocatorClass GstWlShmAllocatorClass;
 struct _GstWlShmAllocator
 {
   GstFdAllocator parent_instance;
+  GstVideoInfo info;
 };
 
 struct _GstWlShmAllocatorClass

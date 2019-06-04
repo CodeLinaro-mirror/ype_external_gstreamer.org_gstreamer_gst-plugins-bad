@@ -525,6 +525,8 @@ gst_wl_window_set_render_rectangle (GstWlWindow * window, gint x, gint y,
   window->render_rectangle.y = y;
   window->render_rectangle.w = w;
   window->render_rectangle.h = h;
+  window->video_width = w;
+  window->video_height = h;
 
   /* position the area inside the parent - needs a parent commit to apply */
   if (window->area_subsurface)
