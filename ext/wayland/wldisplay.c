@@ -87,6 +87,11 @@ gst_wl_display_finalize (GObject * gobject)
   if (self->dmabuf)
     zwp_linux_dmabuf_v1_destroy (self->dmabuf);
 
+#ifdef USE_GBM
+  if (self->gbmbuf)
+    gbm_buffer_backend_destroy(self->gbmbuf);
+#endif
+
   if (self->wl_shell)
     wl_shell_destroy (self->wl_shell);
 
@@ -107,7 +112,6 @@ gst_wl_display_finalize (GObject * gobject)
 
   if (self->display_wrapper)
     wl_proxy_wrapper_destroy (self->display_wrapper);
-
   if (self->queue)
     wl_event_queue_destroy (self->queue);
 
@@ -232,6 +236,15 @@ registry_handle_global (void *data, struct wl_registry *registry,
         wl_registry_bind (registry, id, &zwp_linux_dmabuf_v1_interface, 1);
     zwp_linux_dmabuf_v1_add_listener (self->dmabuf, &dmabuf_listener, self);
   }
+#ifdef USE_GBM
+  else if (g_strcmp0 (interface, "gbm_buffer_backend") == 0) {
+    GST_LOG("GBM BUF Interface registry");
+    /*Adding gbm_buffer here*/
+    self->gbmbuf = wl_registry_bind(registry, id,
+        &gbm_buffer_backend_interface, 1);
+  }
+#endif
+
 }
 
 static const struct wl_registry_listener registry_listener = {
@@ -307,6 +320,7 @@ gst_wl_display_new_existing (struct wl_display * display,
   self->own_display = take_ownership;
 
   self->queue = wl_display_create_queue (self->display);
+
   wl_proxy_set_queue ((struct wl_proxy *) self->display_wrapper, self->queue);
   self->registry = wl_display_get_registry (self->display_wrapper);
   wl_registry_add_listener (self->registry, &registry_listener, self);
@@ -320,7 +334,12 @@ gst_wl_display_new_existing (struct wl_display * display,
       return NULL;
     }
   }
-
+#ifdef USE_GBM
+  if (!self->gbmbuf) {
+    GST_ERROR("missing wayland gbmbuf");
+    return NULL;
+  }
+#endif
   /* verify we got all the required interfaces */
 #define VERIFY_INTERFACE_EXISTS(var, interface) \
   if (!self->var) { \

@@ -1324,6 +1324,20 @@ AG_GST_CHECK_FEATURE(WAYLAND, [wayland sink], wayland , [
     if test "x$wayland_scanner" != "x"; then
       HAVE_WAYLAND="yes"
       AC_SUBST(WAYLAND_PROTOCOLS_DATADIR, `$PKG_CONFIG --variable=pkgdatadir wayland-protocols`)
+      saved_compiling=$cross_compiling
+      cross_compiling=no
+      AC_ARG_WITH([protocal-xml-path],
+          AS_HELP_STRING([--with-protocal-xml-path],[path of weston xml files]),
+        [protocol_xml_path="$withval"], [protocol_xml_path="none"])
+      dnl Check for weston xml files
+      if [ test x$protocol_xml_path != xno ]; then
+        AC_CHECK_FILE(${protocol_xml_path}/gbm-buffer-backend.xml,
+          [HAVE_GBM_BUFFER_BACKEND=yes], [HAVE_GBM_BUFFER_BACKEND=no])
+        AM_CONDITIONAL(HAVE_GBM_BUFFER_BACKEND, test "x$HAVE_GBM_BUFFER_BACKEND" = "xyes")
+      else
+        AC_MSG_RESULT([no gbm-buffer-backend.xml found])
+      fi
+        cross_compiling=$saved_compiling
     else
       AC_MSG_RESULT([wayland-scanner is required to build the wayland plugin])
       HAVE_WAYLAND="no"

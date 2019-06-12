@@ -112,6 +112,7 @@ gst_buffer_add_ionbuf_meta (GstBuffer * buffer, int fd,
 #endif
 {
   GstIonBufFdMeta *meta;
+
   g_return_val_if_fail (GST_IS_BUFFER (buffer), NULL);
 
   meta =

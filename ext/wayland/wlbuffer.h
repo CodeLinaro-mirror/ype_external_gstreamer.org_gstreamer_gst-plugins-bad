@@ -43,7 +43,7 @@ struct _GstWlBuffer
   GstBuffer *gstbuffer;
 
   GstWlDisplay *display;
-
+  GstMemory *memory;
   gboolean used_by_compositor;
 };
 
@@ -61,6 +61,13 @@ GstWlBuffer * gst_buffer_get_wl_buffer (GstBuffer * gstbuffer);
 void gst_wl_buffer_force_release_and_unref (GstWlBuffer * self);
 
 void gst_wl_buffer_attach (GstWlBuffer * self, struct wl_surface *surface);
+#ifdef USE_GBM
+void gst_buffer_add_gbm_wl_buffer (GstBuffer * gstbuffer, struct wl_buffer *wlbuffer,
+    GstWlDisplay * display, GstWlBuffer * self);
+void *
+gst_buffer_set_gbm_wl_buffer (GstWlBuffer *self,GstBuffer * gstbuffer);
+
+#endif
 
 G_END_DECLS
 

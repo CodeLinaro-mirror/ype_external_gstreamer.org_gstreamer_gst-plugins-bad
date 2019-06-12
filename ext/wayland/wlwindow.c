@@ -443,8 +443,9 @@ gst_wl_window_render (GstWlWindow * window, GstWlBuffer * buffer,
     gst_wl_window_set_opaque (window, info);
   }
 
-  if (G_LIKELY (buffer))
+  if (G_LIKELY (buffer)){
     gst_wl_buffer_attach (buffer, window->video_surface_wrapper);
+  }
   else
     wl_surface_attach (window->video_surface_wrapper, NULL, 0, 0);
 
