@@ -298,6 +298,7 @@ typedef struct _GstH264NalParser              GstH264NalParser;
 
 typedef struct _GstH264NalUnit                GstH264NalUnit;
 typedef struct _GstH264NalUnitExtensionMVC    GstH264NalUnitExtensionMVC;
+typedef struct _GstH264NalUnitExtensionSVC    GstH264NalUnitExtensionSVC;
 
 typedef struct _GstH264SPSExtMVCView          GstH264SPSExtMVCView;
 typedef struct _GstH264SPSExtMVCLevelValue    GstH264SPSExtMVCLevelValue;
@@ -349,6 +350,37 @@ struct _GstH264NalUnitExtensionMVC
 };
 
 /**
+ * GstH264NalUnitExtensionSVC:
+ * @ idr_flag: If equal to 1, specifies that the current coded
+ *    picture is an IDR picture
+ * @ priority_id: specifies a priority identifier for the NAL unit
+ * @ no_inter_layer_pred_flag: specifies whether inter-layer prediction
+ *    may be used for decoding the coded slice
+ * @ dependency_id: specifies a dependency identifier for the NAL unit
+ * @ quality_id: specifies a quality identifier for the NAL unit.
+ * @ temporal_id: specifies a temporal identifier for the NAL unit
+ * @ use_ref_base_pic_flag: equal to 1 specifies that reference base pictures
+ *    (when present) and decoded pictures (when reference base pictures are not present)
+ *    are used as reference pictures for inter prediction
+ * @ discardable_flag: If equal to 1 specifies that the current NAL unit is not used
+ * @ output_flag: affects the decoded picture output and removal processes as specified
+ *    in Annex C. The value of output_flag shall be the same for all NAL units of a
+ *    dependency representation.
+ */
+struct _GstH264NalUnitExtensionSVC
+{
+  guint8 idr_flag;
+  guint8 priority_id;
+  guint8 no_inter_layer_pred_flag;
+  guint8 dependency_id;
+  guint8 quality_id;
+  guint8 temporal_id;
+  guint8 use_ref_base_pic_flag;
+  guint8 discardable_flag;
+  guint8 output_flag;
+};
+
+/**
  * GstH264NalUnit:
  * @ref_idc: not equal to 0 specifies that the content of the NAL unit
  *  contains a sequence parameter set, a sequence parameter set
@@ -389,6 +421,7 @@ struct _GstH264NalUnit
   guint8 extension_type;
   union {
     GstH264NalUnitExtensionMVC mvc;
+    GstH264NalUnitExtensionSVC svc;
   } extension;
 };
 
