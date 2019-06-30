@@ -116,6 +116,13 @@ gst_wl_buffer_finalize (GObject * gobject)
   if (self->wlbuffer)
     wl_buffer_destroy (self->wlbuffer);
 
+  if (self->used_by_compositor && GST_IS_BUFFER (self->gstbuffer)) {
+    gst_mini_object_steal_qdata ((GstMiniObject *) self->gstbuffer,
+          gst_wl_buffer_qdata_quark ());
+    self->used_by_compositor = FALSE;
+    gst_buffer_unref (self->gstbuffer);
+  }
+
   G_OBJECT_CLASS (gst_wl_buffer_parent_class)->finalize (gobject);
 }
 
