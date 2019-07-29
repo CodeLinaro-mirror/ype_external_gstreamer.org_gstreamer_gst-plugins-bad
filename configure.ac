@@ -2169,6 +2169,7 @@ AG_GST_CHECK_FEATURE(WAYLAND, [wayland sink], wayland , [
       HAVE_WAYLAND="yes"
       saved_compiling=$cross_compiling
       cross_compiling=no
+      AC_ARG_WITH([kernel-uapi-headers],[AS_HELP_STRING([--with-kernel-uapi-inc=DIR],[location of common headers])],[CPPFLAGS="$CPPFLAGS -I$withval"])
       if [ test ${STAGING_INCDIR} ]; then
         AC_CHECK_FILE(${STAGING_INCDIR}/gbm.h,
             [AC_DEFINE(USE_GBM, [], [define USE_GBM macro])
