@@ -61,7 +61,6 @@
 #include <gbm_priv.h>
 #include <gbm.h>
 #include <msmgbm.h>
-#include <media/msm_media_info.h>
 #define USE_OMX_TARGET_VENUS
 /* signals */
 enum
@@ -93,6 +92,7 @@ GST_DEBUG_CATEGORY (gstwayland_debug);
 #endif
 
 #ifdef DISABLE_SHM
+#include <media/msm_media_info.h>
 typedef struct {
   int w;
   int h;
