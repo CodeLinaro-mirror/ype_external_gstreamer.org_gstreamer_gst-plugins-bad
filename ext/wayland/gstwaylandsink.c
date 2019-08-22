@@ -88,7 +88,7 @@ GST_DEBUG_CATEGORY (gstwayland_debug);
 #endif
 
 #ifdef USE_GBM
-#define DISABLE_SHM
+#define DISABLE_SHM	//shm is only for sw dec or filter case, for example, still image decoding, sw video decoder like theoradec plugin
 #endif
 
 #ifdef DISABLE_SHM
