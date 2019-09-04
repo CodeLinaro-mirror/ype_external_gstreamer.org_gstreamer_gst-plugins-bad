@@ -235,6 +235,8 @@ registry_handle_global (void *data, struct wl_registry *registry,
     self->dmabuf =
         wl_registry_bind (registry, id, &zwp_linux_dmabuf_v1_interface, 1);
     zwp_linux_dmabuf_v1_add_listener (self->dmabuf, &dmabuf_listener, self);
+  } else if (g_strcmp0 (interface, "ivi_application") == 0) {
+    self->ivi_application = wl_registry_bind(registry, id, &ivi_application_interface, 1);
   }
 #ifdef USE_GBM
   else if (g_strcmp0 (interface, "gbm_buffer_backend") == 0) {

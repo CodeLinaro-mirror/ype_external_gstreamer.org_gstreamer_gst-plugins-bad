@@ -8,7 +8,9 @@ BUILT_SOURCES = \
 	fullscreen-shell-unstable-v1-protocol.c \
 	fullscreen-shell-unstable-v1-client-protocol.h \
 	xdg-shell-protocol.c \
-	xdg-shell-client-protocol.h
+	xdg-shell-client-protocol.h \
+    ivi-application-protocol.c \
+    ivi-application-client-protocol.h
 if HAVE_GBM_BUFFER_BACKEND
 BUILT_SOURCES += gbm-buffer-backend-protocol.c \
         gbm-buffer-backend-client-protocol.h
@@ -26,7 +28,8 @@ nodist_libgstwaylandsink_la_SOURCES = \
 	viewporter-protocol.c \
 	linux-dmabuf-unstable-v1-protocol.c \
 	fullscreen-shell-unstable-v1-protocol.c \
-	xdg-shell-protocol.c
+	xdg-shell-protocol.c \
+    ivi-application-protocol.c
 if HAVE_GBM_BUFFER_BACKEND
 nodist_libgstwaylandsink_la_SOURCES += gbm-buffer-backend-protocol.c
 endif

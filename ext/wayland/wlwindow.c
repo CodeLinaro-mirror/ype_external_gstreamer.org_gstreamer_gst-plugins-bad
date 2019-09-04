@@ -135,6 +135,16 @@ static const struct wl_shell_surface_listener wl_shell_surface_listener = {
 };
 
 static void
+handle_ivi_surface_configure(void *data, struct ivi_surface *ivi_surface,
+    int32_t width, int32_t height)
+{
+}
+
+static const struct ivi_surface_listener ivi_surface_listener = {
+  handle_ivi_surface_configure,
+};
+
+static void
 gst_wl_window_class_init (GstWlWindowClass * klass)
 {
   GObjectClass *gobject_class = G_OBJECT_CLASS (klass);
@@ -156,6 +166,11 @@ static void
 gst_wl_window_finalize (GObject * gobject)
 {
   GstWlWindow *self = GST_WL_WINDOW (gobject);
+
+ if (self->display->ivi_application) {
+    ivi_surface_destroy(self->ivi_surface);
+    ivi_application_destroy(self->display->ivi_application);
+  }
 
   if (self->wl_shell_surface)
     wl_shell_surface_destroy (self->wl_shell_surface);
@@ -305,6 +320,28 @@ gst_wl_window_new_toplevel (GstWlDisplay * display, const GstVideoInfo * info,
     zwp_fullscreen_shell_v1_present_surface (display->fullscreen_shell,
         window->area_surface, ZWP_FULLSCREEN_SHELL_V1_PRESENT_METHOD_ZOOM,
         NULL);
+  } else if (display->ivi_application) {
+    /* set the initial size to be the same as the reported video size */
+    window->render_rectangle.x = 0;
+    window->render_rectangle.y = 0;
+    window->render_rectangle.w =
+        gst_util_uint64_scale_int_round (info->width, info->par_n, info->par_d);
+    window->render_rectangle.h = info->height;
+
+    uint32_t id_ivisurf = IVI_SURFACE_ID + (uint32_t)getpid();
+    window->ivi_surface =
+        ivi_application_surface_create(display->ivi_application,
+                                       id_ivisurf, window->area_surface);
+
+    if (window->ivi_surface) {
+      ivi_surface_add_listener(window->ivi_surface,
+                               &ivi_surface_listener, window);
+    } else {
+      GST_ERROR ("Unable to get ivi_surface");
+
+      g_object_unref (window);
+      return NULL;
+    }
   } else {
     GST_ERROR ("Unable to use either wl_shell, xdg_wm_base or "
         "zwp_fullscreen_shell.");
