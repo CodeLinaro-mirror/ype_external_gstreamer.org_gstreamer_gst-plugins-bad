@@ -327,6 +327,8 @@ gst_wayland_sink_finalize (GObject * object)
 
   if (sink->last_buffer)
     gst_buffer_unref (sink->last_buffer);
+  if (sink->buffer_table)
+    g_hash_table_destroy(sink->buffer_table);
   if (sink->egldpy)
     eglTerminate(sink->egldpy);
   if (sink->display)
@@ -783,8 +785,8 @@ gst_wayland_sink_create_wl_buffer(GstWaylandSink *sink, GstIonBufFdMeta *ionBufF
     EGL_DMA_BUF_PLANE1_FD_EXT, 0,
     EGL_DMA_BUF_PLANE1_OFFSET_EXT, 0,
     EGL_NONE};
-  int w = sink->window->video_width;
-  int h = sink->window->video_height;
+  int w = sink->video_info.width;
+  int h = sink->video_info.height;
 
   attribs[1]  = w;
   attribs[3]  = h;
@@ -971,7 +973,26 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
           G_CALLBACK (on_window_closed), sink, 0);
     }
   }
+  if (sink->video_info_changed)
+  {
+     GstVideoRectangle *render_rectangle = &sink->window->render_rectangle;
+     const GstVideoInfo *info = &sink->video_info;
+     sink->window->video_width =
+        gst_util_uint64_scale_int_round (info->width, info->par_n, info->par_d);
+     sink->window->video_height = info->height;
 
+     /*reset buffer table while video info change */
+     if (sink->buffer_table)
+         g_hash_table_remove_all(sink->buffer_table);
+
+     /* set the initial size to be the same as the reported video size */
+     if (gst_wl_window_is_toplevel (sink->window))
+         gst_wl_window_set_render_rectangle (sink->window,
+            render_rectangle->x, render_rectangle->y, info->width, info->height);
+     else
+        gst_wl_window_set_render_rectangle (sink->window,
+            render_rectangle->x, render_rectangle->y, render_rectangle->w, render_rectangle->h);
+  }
   /* drop buffers until we get a frame callback */
   if (g_atomic_int_get (&sink->redraw_pending) == TRUE) {
     GST_LOG_OBJECT (sink, "buffer %p dropped (redraw pending)", buffer);
