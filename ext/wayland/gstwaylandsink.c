@@ -778,7 +778,6 @@ gst_wayland_sink_create_wl_buffer(GstWaylandSink *sink, GstIonBufFdMeta *ionBufF
   EGLint attribs[] = {
     EGL_WIDTH, 0,
     EGL_HEIGHT, 0,
-    EGL_BUFFER_SIZE, 0,
     EGL_LINUX_DRM_FOURCC_EXT, DRM_FORMAT_NV12,
     EGL_DMA_BUF_PLANE0_FD_EXT, 0,
     EGL_DMA_BUF_PLANE0_OFFSET_EXT, 0,
@@ -790,12 +789,11 @@ gst_wayland_sink_create_wl_buffer(GstWaylandSink *sink, GstIonBufFdMeta *ionBufF
 
   attribs[1]  = w;
   attribs[3]  = h;
-  attribs[5]  = ionBufFdMeta->size;
-  attribs[9]  = ionBufFdMeta->fd;
-  attribs[11] = ionBufFdMeta->offset;
-  attribs[13] = ionBufFdMeta->fd;
+  attribs[7]  = ionBufFdMeta->fd;
+  attribs[9] = ionBufFdMeta->offset;
+  attribs[11] = ionBufFdMeta->fd;
   /* MSM8996: Updated the offset with correct width allignment */
-  attribs[15] = ionBufFdMeta->offset + ((w + 127) & ~127) * ((h + 31) & ~31);
+  attribs[13] = ionBufFdMeta->offset + ((w + 127) & ~127) * ((h + 31) & ~31);
 
   GST_DEBUG_OBJECT(sink, "create wl buffer from elg :%p fd %d size  %d, w h %d %d",	
     sink->egldpy,ionBufFdMeta->fd,ionBufFdMeta->size,w ,h);
