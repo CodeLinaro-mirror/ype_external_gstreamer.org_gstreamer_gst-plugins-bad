@@ -158,7 +158,32 @@ gstbuffer_disposed (GstWlBuffer * self)
    * finalizing and it has taken an additional reference to it */
   g_object_unref (self);
 }
-#ifdef USE_GBM
+
+static void
+eglbuffer_release (void *data, struct wl_buffer *wl_buffer)
+{
+  GstWlBuffer *self = data;
+
+  GST_LOG_OBJECT (self, "eglwl_buffer::release (GstBuffer: %p)", self->gstbuffer);
+
+  self->used_by_compositor = FALSE;
+
+  /* unref should be last, because it may end up destroying the GstWlBuffer */
+  gst_buffer_unref (self->gstbuffer);
+}
+
+static const struct wl_buffer_listener eglbuffer_listener = {
+  eglbuffer_release
+};
+static void
+eglgstbuffer_disposed (GstWlBuffer * self)
+{
+  g_assert (!self->used_by_compositor);
+  self->gstbuffer = NULL;
+
+  GST_TRACE_OBJECT (self, "eglowning GstBuffer was finalized");
+
+}
 
 static void
 gbm_buffer_release (void *data, struct wl_buffer *wl_buffer)
@@ -181,11 +206,10 @@ gbm_gstbuffer_disposed (GstWlBuffer * self)
   GST_TRACE_OBJECT (self, "gbm owning GstBuffer was finalized");
 }
 
-void gst_buffer_add_gbm_wl_buffer (GstBuffer * gstbuffer, struct wl_buffer *wlbuffer,
+void gst_buffer_add_gbm_wl_buffer (GstBuffer * gstbuffer,
     GstWlDisplay * display, GstWlBuffer * self)
 {
   self->gstbuffer = gstbuffer;
-  //self->wlbuffer = wlbuffer;
   self->display = display;
   gst_wl_display_register_buffer (self->display, self);
   wl_proxy_set_queue((struct wl_proxy*)self->wlbuffer, display->queue);
@@ -195,7 +219,7 @@ void gst_buffer_add_gbm_wl_buffer (GstBuffer * gstbuffer, struct wl_buffer *wlbu
 
 }
 
-void *
+void
 gst_buffer_set_gbm_wl_buffer (GstWlBuffer *self,GstBuffer * gstbuffer)
 {
   self->gstbuffer = gstbuffer;
@@ -206,7 +230,32 @@ gst_buffer_set_gbm_wl_buffer (GstWlBuffer *self,GstBuffer * gstbuffer)
 
 }
 
-#endif
+void
+gst_buffer_add_eglwl_buffer (GstBuffer * gstbuffer,
+    GstWlDisplay * display, GstWlBuffer * self)
+{
+  self->gstbuffer = gstbuffer;
+  self->display = display;
+
+  gst_wl_display_register_buffer (self->display, self);
+
+  wl_buffer_add_listener (self->wlbuffer, &eglbuffer_listener, self);
+
+  gst_mini_object_set_qdata ((GstMiniObject *) gstbuffer,
+      gst_wl_buffer_qdata_quark (), self, (GDestroyNotify) eglgstbuffer_disposed);
+}
+
+void
+gst_buffer_set_eglwl_buffer (GstWlBuffer *self,GstBuffer * gstbuffer)
+{
+  self->gstbuffer = gstbuffer;
+  gst_wl_display_register_buffer (self->display, self);
+  wl_buffer_set_user_data(self->wlbuffer, self);
+
+  gst_mini_object_set_qdata ((GstMiniObject *) self->gstbuffer,
+      gst_wl_buffer_qdata_quark (), self, (GDestroyNotify) eglgstbuffer_disposed);
+
+}
 
 GstWlBuffer *
 gst_buffer_add_wl_buffer (GstBuffer * gstbuffer, struct wl_buffer *wlbuffer,

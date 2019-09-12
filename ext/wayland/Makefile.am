@@ -11,10 +11,10 @@ BUILT_SOURCES = \
 	xdg-shell-client-protocol.h \
     ivi-application-protocol.c \
     ivi-application-client-protocol.h
-if HAVE_GBM_BUFFER_BACKEND
+
 BUILT_SOURCES += gbm-buffer-backend-protocol.c \
         gbm-buffer-backend-client-protocol.h
-endif
+
 libgstwaylandsink_la_SOURCES =  \
 	gstwaylandsink.c \
 	wlshmallocator.c \
@@ -30,28 +30,24 @@ nodist_libgstwaylandsink_la_SOURCES = \
 	fullscreen-shell-unstable-v1-protocol.c \
 	xdg-shell-protocol.c \
     ivi-application-protocol.c
-if HAVE_GBM_BUFFER_BACKEND
+
 nodist_libgstwaylandsink_la_SOURCES += gbm-buffer-backend-protocol.c
-endif
+
 libgstwaylandsink_la_CFLAGS = \
 	$(GST_PLUGINS_BAD_CFLAGS) \
 	$(GST_PLUGINS_BASE_CFLAGS) \
 	$(GST_CFLAGS) \
 	$(WAYLAND_EGL_CFLAGS)
-if HAVE_GBM_BUFFER_BACKEND
-libgstwaylandsink_la_CFLAGS += -DUSE_GBM
-endif
+
 libgstwaylandsink_la_LIBADD = \
 	$(top_builddir)/gst-libs/gst/wayland/libgstwayland-$(GST_API_VERSION).la \
 	$(GST_PLUGINS_BASE_LIBS) \
 	-lgstvideo-$(GST_API_VERSION) \
 	-lEGL \
-        -lgbm \
-        -ldrm \
 	-lgstallocators-$(GST_API_VERSION) \
 	$(WAYLAND_EGL_LIBS) \
 	$(top_builddir)/gst-libs/gst/ionbuf/libgstionbuf-$(GST_API_VERSION).la
-libgstwaylandsink_la_LDFLAGS = $(GST_PLUGIN_LDFLAGS)
+libgstwaylandsink_la_LDFLAGS = $(GST_PLUGIN_LDFLAGS) $(GBM_LDFLAG)
 
 noinst_HEADERS = \
 	gstwaylandsink.h \

@@ -14,9 +14,7 @@ libgstionbuf_@GST_API_VERSION@_la_CFLAGS = \
 	-DGST_USE_UNSTABLE_API \
         -DBUILDING_GST_IONBUF_BAD \
 	$(GST_CFLAGS)
-if HAVE_GBM_BUFFER_BACKEND
-libgstionbuf_@GST_API_VERSION@_la_CFLAGS += -DUSE_GBM
-endif
+
 libgstionbuf_@GST_API_VERSION@_la_LIBADD = \
 	$(GST_BASE_LIBS) \
 	$(GST_LIBS)
@@ -24,7 +22,8 @@ libgstionbuf_@GST_API_VERSION@_la_LIBADD = \
 libgstionbuf_@GST_API_VERSION@_la_LDFLAGS = \
 	$(GST_LIB_LDFLAGS) \
 	$(GST_ALL_LDFLAGS) \
-	$(GST_LT_LDFLAGS)
+	$(GST_LT_LDFLAGS) \
+	$(GBM_LDFLAG)
 
 Android.mk:  $(BUILT_SOURCES) Makefile.am
 	androgenizer -:PROJECT libgstionbuf -:STATIC libgstionbuf-@GST_API_VERSION@ \
