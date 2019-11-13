@@ -1132,10 +1132,17 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
 			  * has same fd and offset of an old gstbuffer to which a gstwlbuf
 			  * was related */
 			 if (gst_buffer_n_memory (buffer)) {
+			   GstMapInfo map;
+
 			   mem_bak = memory = gst_buffer_get_memory (buffer, 0);
-			   if (gstwlbuf && gstwlbuf->memory != memory) {
+			   if(gstwlbuf && gstwlbuf->data){
+			     gst_memory_map (memory, &map, GST_MAP_READ);
+			     if (gstwlbuf && gstwlbuf->data != map.data) {
 				 g_hash_table_remove (sink->buffer_table, &key);
 				 gstwlbuf = NULL;
+				 printf("gstwlbuf 0x%x, gstwlbuf->data 0x%x, map.data 0x%x\n", gstwlbuf, gstwlbuf->data, map.data);
+			     }
+			     gst_memory_unmap (memory, &map);
 			   }
 			 }
 			 if (memory)
@@ -1163,7 +1170,10 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
              wlbufops.add (buffer, sink->display, gstwlbuf);
              /* although memory pointer won't be set to NULL,
               * remove the indicated dependence */
-             gstwlbuf->memory = mem_bak;
+             GstMapInfo map1;
+             gst_memory_map (mem_bak, &map1, GST_MAP_READ);
+             gstwlbuf->data = map1.data;
+             gst_memory_unmap (mem_bak, &map1);
              g_hash_table_insert (sink->buffer_table, bufkey, gstwlbuf);
            } else {
              g_object_unref (gstwlbuf);

@@ -43,7 +43,7 @@ struct _GstWlBuffer
   GstBuffer *gstbuffer;
 
   GstWlDisplay *display;
-  GstMemory *memory;
+  guint8 *data;
   gboolean used_by_compositor;
 };
 
