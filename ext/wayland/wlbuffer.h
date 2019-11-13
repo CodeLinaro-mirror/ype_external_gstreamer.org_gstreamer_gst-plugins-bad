@@ -47,7 +47,7 @@ struct _GstWlBuffer
   GstBuffer *gstbuffer;
 
   GstWlDisplay *display;
-  GstMemory *memory; //invalid to access the memory
+  guint8 *data;
 
   gboolean used_by_compositor;
 };
