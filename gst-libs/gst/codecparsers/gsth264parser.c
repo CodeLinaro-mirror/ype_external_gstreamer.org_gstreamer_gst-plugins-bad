@@ -216,8 +216,25 @@ gst_h264_parse_nalu_header (GstH264NalUnit * nalu)
 
       svc_extension_flag = gst_bit_reader_get_bits_uint8_unchecked (&br, 1);
       if (svc_extension_flag) { /* SVC */
+        GstH264NalUnitExtensionSVC *const svc = &nalu->extension.svc;
 
         nalu->extension_type = GST_H264_NAL_EXTENSION_SVC;
+        svc->idr_flag                 = gst_bit_reader_get_bits_uint8_unchecked (&br, 1);
+        svc->priority_id              = gst_bit_reader_get_bits_uint8_unchecked (&br, 6);
+        svc->no_inter_layer_pred_flag = gst_bit_reader_get_bits_uint8_unchecked (&br, 1);
+        svc->dependency_id            = gst_bit_reader_get_bits_uint8_unchecked (&br, 3);
+        svc->quality_id               = gst_bit_reader_get_bits_uint8_unchecked (&br, 4);
+        svc->temporal_id              = gst_bit_reader_get_bits_uint8_unchecked (&br, 3);
+        svc->use_ref_base_pic_flag    = gst_bit_reader_get_bits_uint8_unchecked (&br, 1);
+        svc->discardable_flag         = gst_bit_reader_get_bits_uint8_unchecked (&br, 1);
+        svc->output_flag              = gst_bit_reader_get_bits_uint8_unchecked (&br, 1);
+
+        GST_LOG ("svc idr_flag:%d prior_id:%d nflag:%d dep_id:%d q_id:%d temp_id:%d uflag:%d discard_flag:%d output_flag:%d",
+            svc->idr_flag, svc->priority_id, svc->no_inter_layer_pred_flag, svc->dependency_id,
+            svc->quality_id, svc->temporal_id, svc->use_ref_base_pic_flag, svc->discardable_flag, svc->output_flag);
+
+        /* Update IdrPicFlag (H.7.4.1.1) */
+        nalu->idr_pic_flag = svc->idr_flag;
 
       } else {                  /* MVC */
         GstH264NalUnitExtensionMVC *const mvc = &nalu->extension.mvc;
@@ -1901,6 +1918,12 @@ gst_h264_parse_subset_sps (GstH264NalUnit * nalu, GstH264SPS * sps,
     if (!gst_h264_parse_sps_mvc_data (&nr, sps, parse_vui_params))
       goto error;
   }
+
+  if (sps->profile_idc == GST_H264_PROFILE_SCALABLE_BASELINE ||
+      sps->profile_idc == GST_H264_PROFILE_SCALABLE_HIGH) {
+    GST_LOG ("sps svc data inside");
+  }
+
 
   sps->valid = TRUE;
   return GST_H264_PARSER_OK;

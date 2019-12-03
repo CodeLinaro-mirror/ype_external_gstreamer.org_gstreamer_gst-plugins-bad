@@ -239,6 +239,8 @@ gst_h265_parse_nalu_header (GstH265NalUnit * nalu)
   nalu->layer_id = gst_bit_reader_get_bits_uint8_unchecked (&br, 6);
   nalu->temporal_id_plus1 = gst_bit_reader_get_bits_uint8_unchecked (&br, 3);
   nalu->header_bytes = 2;
+  GST_LOG ("Nalu type:%d layer_id:%d temporal_id:%d",
+    nalu->type, nalu->layer_id, nalu->temporal_id_plus1 - 1);
 
   return TRUE;
 }
@@ -1669,6 +1671,7 @@ gst_h265_parse_sps (GstH265Parser * parser, GstH265NalUnit * nalu,
   sps->vps = vps;
 
   READ_UINT8 (&nr, sps->max_sub_layers_minus1, 3);
+  GST_LOG ("Max sub layers:%d", sps->max_sub_layers_minus1 + 1);
   READ_UINT8 (&nr, sps->temporal_id_nesting_flag, 1);
 
   if (!gst_h265_parse_profile_tier_level (&sps->profile_tier_level, &nr,

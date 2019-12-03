@@ -360,13 +360,13 @@ gst_wl_display_new_existing (struct wl_display * display,
     g_warning ("Could not bind to zwp_linux_dmabuf_v1");
   }
 
-  if (!self->wl_shell && !self->xdg_wm_base && !self->fullscreen_shell) {
+  if (!self->wl_shell && !self->xdg_wm_base && !self->fullscreen_shell && !self->ivi_application) {
     /* If wl_surface and wl_display are passed via GstContext
      * wl_shell, xdg_shell and zwp_fullscreen_shell are not used.
      * In this case is correct to continue.
      */
-    g_warning ("Could not bind to either wl_shell, xdg_wm_base or "
-        "zwp_fullscreen_shell, video display may not work properly.");
+    g_warning ("Could not bind to either wl_shell, xdg_wm_base, "
+        "zwp_fullscreen_shell or ivi_application, video display may not work properly.");
   }
 
   self->thread = g_thread_try_new ("GstWlDisplay", gst_wl_display_thread_run,
