@@ -1016,7 +1016,8 @@ static int gbm_swframe_mem_alloc_map(GstWaylandSink* sink, int w, int h, int idx
     unsigned char* p;
     if (mgr->gbm_dev == NULL) {
       //first time
-      mgr->gbm_node_fd = open("/dev/dri/card0", O_RDWR | O_CLOEXEC);
+#define GBMDEV_DEVICE_NODE "/dev/dri/renderD128"  //"/dev/dri/card0"
+      mgr->gbm_node_fd = open(GBMDEV_DEVICE_NODE, O_RDWR | O_CLOEXEC);
       GST_DEBUG_OBJECT(sink, "open gbm node ret %d", mgr->gbm_node_fd);
       if (mgr->gbm_node_fd <= 0) {
         GST_ERROR_OBJECT(sink, "open gbm node fail %d!", mgr->gbm_node_fd);
