@@ -1470,8 +1470,8 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
         gst_memory_map (memory, &map, GST_MAP_READ);
         if (gstwlbuf && gstwlbuf->data != map.data) {
           g_hash_table_remove (sink->buffer_table, &key);
-          gstwlbuf = NULL;
           GST_WARNING("gstwlbuf 0x%x, gstwlbuf->data 0x%x, map.data 0x%x\n", gstwlbuf, gstwlbuf->data, map.data);
+          gstwlbuf = NULL;
         }
         gst_memory_unmap (memory, &map);
       }
