@@ -1772,11 +1772,21 @@ gst_wayland_sink_end_geometry_change (GstWaylandVideo * video)
   g_mutex_unlock (&sink->render_lock);
 }
 
+#define ENABLE_GSTSINK
+#ifdef ENABLE_GSTSINK
+#include "gstgstsink.h"
+#endif
+
 static gboolean
 plugin_init (GstPlugin * plugin)
 {
   GST_DEBUG_CATEGORY_INIT (gstwayland_debug, "waylandsink", 0,
       " wayland video sink");
+
+#ifdef ENABLE_GSTSINK
+  if (!gst_element_register (plugin, "gstsink", GST_RANK_NONE,GST_TYPE_GSTSINK))
+    return FALSE;
+#endif
 
   gst_wl_shm_allocator_register ();
 
@@ -1789,3 +1799,202 @@ GST_PLUGIN_DEFINE (GST_VERSION_MAJOR,
     waylandsink,
     "Wayland Video Sink", plugin_init, VERSION, "LGPL", GST_PACKAGE_NAME,
     GST_PACKAGE_ORIGIN)
+
+
+#ifdef ENABLE_GSTSINK
+//#include "gstgstsink.h"
+#ifndef __GST_GSTSINK_H__
+#define __GST_GSTSINK_H__
+
+#include <gst/gst.h>
+#include <gst/video/gstvideosink.h>
+#include <gst/video/video.h>
+
+
+G_BEGIN_DECLS
+
+#define GST_TYPE_GSTSINK \
+  (gst_gstsink_get_type())
+#define GST_GSTSINK(obj) \
+  (G_TYPE_CHECK_INSTANCE_CAST((obj),GST_TYPE_GSTSINK,GstGSTSink))
+#define GST_GSTSINK_CLASS(klass) \
+  (G_TYPE_CHECK_CLASS_CAST((klass),GST_TYPE_GSTSINK,GstGSTSinkClass))
+#define GST_IS_GSTSINK(obj) \
+  (G_TYPE_CHECK_INSTANCE_TYPE((obj),GST_TYPE_GSTSINK))
+#define GST_IS_FBDEVSINK_CLASS(klass) \
+  (G_TYPE_CHECK_CLASS_TYPE((klass),GST_TYPE_GSTSINK))
+
+typedef struct _GstGSTSink GstGSTSink;
+typedef struct _GstGSTSinkClass GstGSTSinkClass;
+
+struct _GstGSTSink {
+  GstVideoSink videosink;
+
+  /*< private >*/
+  int test;
+};
+
+struct _GstGSTSinkClass {
+  GstVideoSinkClass videosink_class;
+
+};
+
+GType gst_gstsink_get_type(void);
+
+G_END_DECLS
+
+#endif /* __GST_GSTSINK_H__ */
+
+//#include "gstgstsink.c"
+#ifdef HAVE_CONFIG_H
+#include "config.h"
+#endif
+
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+
+#include "gstgstsink.h"
+
+
+static GstFlowReturn gst_gstsink_show_frame (GstVideoSink * videosink,
+    GstBuffer * buff);
+
+static gboolean gst_gstsink_start (GstBaseSink * bsink);
+static gboolean gst_gstsink_stop (GstBaseSink * bsink);
+
+static void gst_gstsink_finalize (GObject * object);
+
+#define GSTSINK_VIDEO_CAPS "{ NV12, NV12_UBWC, UYVY, ARGB, RGBA, RGBA_UBWC }"
+
+static GstStaticPadTemplate gstsink_sink_template = GST_STATIC_PAD_TEMPLATE ("sink",
+    GST_PAD_SINK,
+    GST_PAD_ALWAYS,
+    GST_STATIC_CAPS (GST_VIDEO_CAPS_MAKE (GSTSINK_VIDEO_CAPS))
+    );
+
+#define parent__class gst_gstsink_parent_class
+G_DEFINE_TYPE (GstGSTSink, gst_gstsink, GST_TYPE_VIDEO_SINK);
+
+static void
+gst_gstsink_init (GstGSTSink * gstsink)
+{
+  /* nothing to do here yet */
+}
+
+
+static GstFlowReturn
+gst_gstsink_show_frame (GstVideoSink * videosink, GstBuffer * buf)
+{
+
+  GstGSTSink *gstsink;
+  int i;
+
+  gstsink = GST_GSTSINK (videosink);
+
+
+  return GST_FLOW_OK;
+}
+#if 0
+static gboolean
+gst_fbdevsink_start (GstBaseSink * bsink)
+{
+  GstFBDEVSink *fbdevsink;
+
+  fbdevsink = GST_FBDEVSINK (bsink);
+
+  if (!fbdevsink->device) {
+    fbdevsink->device = g_strdup ("/dev/fb0");
+  }
+
+  fbdevsink->fd = open (fbdevsink->device, O_RDWR);
+
+  if (fbdevsink->fd == -1)
+    return FALSE;
+
+  /* get the fixed screen info */
+  if (ioctl (fbdevsink->fd, FBIOGET_FSCREENINFO, &fbdevsink->fixinfo))
+    return FALSE;
+
+  /* get the variable screen info */
+  if (ioctl (fbdevsink->fd, FBIOGET_VSCREENINFO, &fbdevsink->varinfo))
+    return FALSE;
+
+  /* map the framebuffer */
+  fbdevsink->framebuffer = mmap (0, fbdevsink->fixinfo.smem_len,
+      PROT_WRITE, MAP_SHARED, fbdevsink->fd, 0);
+  if (fbdevsink->framebuffer == MAP_FAILED)
+    return FALSE;
+
+  return TRUE;
+}
+
+static gboolean
+gst_fbdevsink_stop (GstBaseSink * bsink)
+{
+  GstFBDEVSink *fbdevsink;
+
+  fbdevsink = GST_FBDEVSINK (bsink);
+
+  if (munmap (fbdevsink->framebuffer, fbdevsink->fixinfo.smem_len))
+    return FALSE;
+
+  if (close (fbdevsink->fd))
+    return FALSE;
+
+
+  return TRUE;
+}
+
+#endif
+
+#if 0
+static gboolean
+plugin_init_gstsink (GstPlugin * plugin)
+{
+  if (!gst_element_register (plugin, "gstsink", GST_RANK_NONE,
+          GST_TYPE_GSTSINK))
+    return FALSE;
+
+  return TRUE;
+}
+#endif
+static void
+gst_gstsink_class_init (GstGSTSinkClass * klass)
+{
+  GObjectClass *gobject_class;
+  GstElementClass *gstelement_class;
+  GstVideoSinkClass *videosink_class;
+
+  gobject_class = (GObjectClass *) klass;
+  gstelement_class = (GstElementClass *) klass;
+  videosink_class = (GstVideoSinkClass *) klass;
+
+  gobject_class->finalize = gst_gstsink_finalize;
+
+  videosink_class->show_frame = GST_DEBUG_FUNCPTR (gst_gstsink_show_frame);
+
+  gst_element_class_set_static_metadata (gstelement_class, "gst video sink",
+      "Sink/Video", "linux gst videosink",
+      "XXX <xxx@xxx.xxx>");
+
+  gst_element_class_add_static_pad_template (gstelement_class, &gstsink_sink_template);
+}
+
+static void
+gst_gstsink_finalize (GObject * object)
+{
+  GstGSTSink *gstsink = GST_GSTSINK (object);
+
+  G_OBJECT_CLASS (parent__class)->finalize (object);
+}
+
+#if 0
+GST_PLUGIN_DEFINE (GST_VERSION_MAJOR,
+    GST_VERSION_MINOR,
+    gstsink,
+    "Linux gst video sink",
+    plugin_init_gstsink, VERSION, GST_LICENSE, GST_PACKAGE_NAME, GST_PACKAGE_ORIGIN)
+#endif
+
+#endif
