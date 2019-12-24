@@ -1774,35 +1774,7 @@ gst_wayland_sink_end_geometry_change (GstWaylandVideo * video)
 
 #define ENABLE_GSTSINK
 #ifdef ENABLE_GSTSINK
-#include "gstgstsink.h"
-#endif
-
-static gboolean
-plugin_init (GstPlugin * plugin)
-{
-  GST_DEBUG_CATEGORY_INIT (gstwayland_debug, "waylandsink", 0,
-      " wayland video sink");
-
-#ifdef ENABLE_GSTSINK
-  if (!gst_element_register (plugin, "gstsink", GST_RANK_NONE,GST_TYPE_GSTSINK))
-    return FALSE;
-#endif
-
-  gst_wl_shm_allocator_register ();
-
-  return gst_element_register (plugin, "waylandsink", GST_RANK_MARGINAL,
-      GST_TYPE_WAYLAND_SINK);
-}
-
-GST_PLUGIN_DEFINE (GST_VERSION_MAJOR,
-    GST_VERSION_MINOR,
-    waylandsink,
-    "Wayland Video Sink", plugin_init, VERSION, "LGPL", GST_PACKAGE_NAME,
-    GST_PACKAGE_ORIGIN)
-
-
-#ifdef ENABLE_GSTSINK
-//#include "gstgstsink.h"
+////gstgstsink.h
 #ifndef __GST_GSTSINK_H__
 #define __GST_GSTSINK_H__
 
@@ -1845,7 +1817,8 @@ G_END_DECLS
 
 #endif /* __GST_GSTSINK_H__ */
 
-//#include "gstgstsink.c"
+
+////gstgstsink.c
 #ifdef HAVE_CONFIG_H
 #include "config.h"
 #endif
@@ -1854,7 +1827,7 @@ G_END_DECLS
 #include <string.h>
 #include <stdlib.h>
 
-#include "gstgstsink.h"
+//#include "gstgstsink.h"
 
 
 static GstFlowReturn gst_gstsink_show_frame (GstVideoSink * videosink,
@@ -1888,77 +1861,13 @@ gst_gstsink_show_frame (GstVideoSink * videosink, GstBuffer * buf)
 {
 
   GstGSTSink *gstsink;
-  int i;
 
   gstsink = GST_GSTSINK (videosink);
-
+  printf("gstsink show frame gstbuf %p\n", buf);
 
   return GST_FLOW_OK;
 }
-#if 0
-static gboolean
-gst_fbdevsink_start (GstBaseSink * bsink)
-{
-  GstFBDEVSink *fbdevsink;
 
-  fbdevsink = GST_FBDEVSINK (bsink);
-
-  if (!fbdevsink->device) {
-    fbdevsink->device = g_strdup ("/dev/fb0");
-  }
-
-  fbdevsink->fd = open (fbdevsink->device, O_RDWR);
-
-  if (fbdevsink->fd == -1)
-    return FALSE;
-
-  /* get the fixed screen info */
-  if (ioctl (fbdevsink->fd, FBIOGET_FSCREENINFO, &fbdevsink->fixinfo))
-    return FALSE;
-
-  /* get the variable screen info */
-  if (ioctl (fbdevsink->fd, FBIOGET_VSCREENINFO, &fbdevsink->varinfo))
-    return FALSE;
-
-  /* map the framebuffer */
-  fbdevsink->framebuffer = mmap (0, fbdevsink->fixinfo.smem_len,
-      PROT_WRITE, MAP_SHARED, fbdevsink->fd, 0);
-  if (fbdevsink->framebuffer == MAP_FAILED)
-    return FALSE;
-
-  return TRUE;
-}
-
-static gboolean
-gst_fbdevsink_stop (GstBaseSink * bsink)
-{
-  GstFBDEVSink *fbdevsink;
-
-  fbdevsink = GST_FBDEVSINK (bsink);
-
-  if (munmap (fbdevsink->framebuffer, fbdevsink->fixinfo.smem_len))
-    return FALSE;
-
-  if (close (fbdevsink->fd))
-    return FALSE;
-
-
-  return TRUE;
-}
-
-#endif
-
-#if 0
-static gboolean
-plugin_init_gstsink (GstPlugin * plugin)
-{
-  if (!gst_element_register (plugin, "gstsink", GST_RANK_NONE,
-          GST_TYPE_GSTSINK))
-    return FALSE;
-
-  return TRUE;
-}
-#endif
 static void
 gst_gstsink_class_init (GstGSTSinkClass * klass)
 {
@@ -1971,6 +1880,7 @@ gst_gstsink_class_init (GstGSTSinkClass * klass)
   videosink_class = (GstVideoSinkClass *) klass;
 
   gobject_class->finalize = gst_gstsink_finalize;
+
 
   videosink_class->show_frame = GST_DEBUG_FUNCPTR (gst_gstsink_show_frame);
 
@@ -1989,12 +1899,28 @@ gst_gstsink_finalize (GObject * object)
   G_OBJECT_CLASS (parent__class)->finalize (object);
 }
 
-#if 0
-GST_PLUGIN_DEFINE (GST_VERSION_MAJOR,
-    GST_VERSION_MINOR,
-    gstsink,
-    "Linux gst video sink",
-    plugin_init_gstsink, VERSION, GST_LICENSE, GST_PACKAGE_NAME, GST_PACKAGE_ORIGIN)
+#endif //end of ifdef ENABLE_GSTSINK
+
+
+static gboolean
+plugin_init (GstPlugin * plugin)
+{
+  GST_DEBUG_CATEGORY_INIT (gstwayland_debug, "waylandsink", 0,
+      " wayland video sink");
+
+#ifdef ENABLE_GSTSINK
+  if (!gst_element_register (plugin, "gstsink", GST_RANK_NONE, GST_TYPE_GSTSINK))
+    return FALSE;
 #endif
 
-#endif
+  gst_wl_shm_allocator_register ();
+
+  return gst_element_register (plugin, "waylandsink", GST_RANK_MARGINAL,
+      GST_TYPE_WAYLAND_SINK);
+}
+
+GST_PLUGIN_DEFINE (GST_VERSION_MAJOR,
+    GST_VERSION_MINOR,
+    waylandsink,
+    "Wayland Video Sink", plugin_init, VERSION, "LGPL", GST_PACKAGE_NAME,
+    GST_PACKAGE_ORIGIN)
