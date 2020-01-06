@@ -1807,11 +1807,13 @@ typedef struct {
   GstBuffer* last_refed_gstbuf;
 }Frame_Record;
 
-#define FRAMEBUFS_ARRAY_SZ	64
+#define FRAMEBUFS_ARRAY_SZ	256
 struct _GstGSTSink {
   GstVideoSink videosink;
 
   /*< private >*/
+  int cur_width;
+  int cur_height;
   int id_generator;
   int framebufs_len;
   Frame_Record framebufs[FRAMEBUFS_ARRAY_SZ];
@@ -1903,7 +1905,7 @@ static inline int add_frame_record(GstGSTSink *gstsink, int ion_fd, int ionmeta_
 {
   int idx = gstsink->framebufs_len;
   if (idx >= FRAMEBUFS_ARRAY_SZ) {
-    GST_ERROR_OBJECT(gstsink, "Too many frame record, array full\n");
+    GST_ERROR_OBJECT(gstsink, "Too many frame record, array full(sz %d), it is abnoraml!\n", FRAMEBUFS_ARRAY_SZ);
     return -1;
   }
   gstsink->framebufs[idx].id = gstsink->id_generator;
@@ -1933,7 +1935,7 @@ static int communicate_server_simulate(GstGSTSink* sink, int opt, int ion_fd, in
 {
   static int t = -1;
   t++;
-  printf("enter %s(), t %d, opt %d, fd %d, metafd %d, id %d\n", __func__, t, opt, ion_fd, ionmeta_fd, id);
+  printf("enter %s(), t %d, opt %d, fd %d, metafd %d, id %d, w %d, h %d\n", __func__, t, opt, ion_fd, ionmeta_fd, id, sink->cur_width, sink->cur_height);
   //simulate sink sending fd/id to server
   if (opt == 1) {
     srv_queue[srv_queue_end++] = id;
@@ -1988,7 +1990,7 @@ static int disconnect_server_simulate()
 static int show_remote(GstGSTSink *gstsink, int option, int will_show, GstBuffer* buf, int ret_id_list[], int* p_ret_id_len)
 {
   int ret = 0;
-  //option: 0 fatal error case, do nothing, 1 transfer fd to remote, 2 transfer id to remote, 3 nothing send to remote to show, just wait remote return, 4, nothing send to remote to show, tell remote to return all frames and wait
+  //option: 0 fatal error case, do nothing, 1 transfer fd to remote, 2 transfer id to remote, 3 nothing send to remote to show, just wait remote return, 4, nothing send to remote to show, tell remote to return all frames, clean remote's internal frame list because those frame will be freed
   if (option == 1 || option == 2) {
     gstsink->framebufs[will_show].status = 1;
     gstsink->framebufs[will_show].last_refed_gstbuf = gst_buffer_ref(buf);
@@ -2028,6 +2030,12 @@ static int clean_frame_record_status(GstGSTSink * gstsink, int ret_id_list[], in
   return ret;
 }
 
+static inline int free_frame_record(GstGSTSink * gstsink)
+{
+  gstsink->framebufs_len = 0;
+  return 0;
+}
+
 static gboolean gst_gstsink_start (GstBaseSink * bsink)
 {
   connect_server_simulate();
@@ -2037,12 +2045,12 @@ static gboolean gst_gstsink_stop (GstBaseSink * bsink)
 {
   GstGSTSink *gstsink = GST_GSTSINK(bsink);
   int ret_len;
-  if (search_status(gstsink->framebufs, gstsink->framebufs_len, 1) >= 0) {
-    //some frame are not returned
-    GST_INFO_OBJECT(gstsink, "some frame are not returned from remote, tell remote to return them\n");
-    communicate_server_simulate(gstsink, 4, 0, 0, 0, gstsink->bufid_return_list, &ret_len);
-    clean_frame_record_status(gstsink, gstsink->bufid_return_list, ret_len);
-  }
+
+  GST_INFO_OBJECT(gstsink, "%s() calling, tell remote to return and free all frames\n", __func__);
+  communicate_server_simulate(gstsink, 4, 0, 0, 0, gstsink->bufid_return_list, &ret_len);
+  clean_frame_record_status(gstsink, gstsink->bufid_return_list, ret_len);
+  free_frame_record(gstsink);
+
   disconnect_server_simulate();
   return TRUE;
 }
@@ -2068,6 +2076,7 @@ gst_gstsink_show_frame (GstVideoSink * videosink, GstBuffer * buf)
   if (found == -1) {
     found = add_frame_record(gstsink, frame_info->fd, frame_info->meta_fd);
     if (found < 0) {
+      //fatal error occur
       return GST_FLOW_ERROR;
     }
     show_option = 1;
@@ -2103,8 +2112,35 @@ gst_gstsink_show_frame (GstVideoSink * videosink, GstBuffer * buf)
   }else{
     gstsink->last_showing = -1;//if remote server return buf immediately(for example, server do deep copy), we think server has shown last frame
   }
+  if (show_option == 4) {
+    free_frame_record(gstsink);
+  }
 
   return GST_FLOW_OK;
+}
+
+static gboolean
+gst_gstsink_setcaps (GstBaseSink * bsink, GstCaps * vscapslist)
+{
+  GstGSTSink *gstsink;
+  GstStructure *structure;
+
+  gstsink = GST_GSTSINK (bsink);
+
+  structure = gst_caps_get_structure (vscapslist, 0);
+
+  gst_structure_get_int (structure, "width", &gstsink->cur_width);
+  gst_structure_get_int (structure, "height", &gstsink->cur_height);
+
+  if (gstsink->framebufs_len > 0) {
+    int ret_len = 0;
+    GST_INFO_OBJECT(gstsink, "%s() calling, tell remote to return and free all frames\n", __func__);
+    communicate_server_simulate(gstsink, 4, 0, 0, 0, gstsink->bufid_return_list, &ret_len);
+    clean_frame_record_status(gstsink, gstsink->bufid_return_list, ret_len);
+    free_frame_record(gstsink);
+  }
+
+  return TRUE;
 }
 
 static void
@@ -2122,6 +2158,7 @@ gst_gstsink_class_init (GstGSTSinkClass * klass)
 
   gobject_class->finalize = gst_gstsink_finalize;
 
+  basesink_class->set_caps = GST_DEBUG_FUNCPTR (gst_gstsink_setcaps);
   basesink_class->start = GST_DEBUG_FUNCPTR (gst_gstsink_start);
   basesink_class->stop = GST_DEBUG_FUNCPTR (gst_gstsink_stop);
 
