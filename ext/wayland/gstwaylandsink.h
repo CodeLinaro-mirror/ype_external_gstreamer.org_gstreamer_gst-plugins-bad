@@ -79,6 +79,7 @@ struct _GstWaylandSink
   GMutex render_lock;
   GstBuffer *last_buffer;
   void * swframe_manager;//To manage those frame buffers which are from 3rd party software dec or filter
+  struct timeval render_time;
 };
 
 struct _GstWaylandSinkClass
