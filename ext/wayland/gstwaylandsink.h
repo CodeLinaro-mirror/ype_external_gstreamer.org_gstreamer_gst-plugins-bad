@@ -79,6 +79,7 @@ struct _GstWaylandSink
   GMutex render_lock;
   GstBuffer *last_buffer;
   gboolean buffer_table_has_old;
+  struct timeval render_time;
 };
 
 struct _GstWaylandSinkClass
