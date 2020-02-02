@@ -297,6 +297,7 @@ gst_wayland_sink_init (GstWaylandSink * sink)
   g_mutex_init (&sink->display_lock);
   g_mutex_init (&sink->render_lock);
   sink->swframe_manager = NULL;
+  memset (&sink->render_time, 0, sizeof(struct timeval));
 #ifdef DISABLE_SHM
   sink->swframe_manager = calloc(1, sizeof(swfrm_gbm_manager));
   if (sink->swframe_manager) {
@@ -822,6 +823,12 @@ static const struct wl_callback_listener frame_callback_listener = {
   frame_redraw_callback
 };
 
+static guint32
+caluculate_interval_ms(struct timeval *start, struct timeval *end)
+{
+  return (end->tv_sec - start->tv_sec) * 1000 + (end->tv_usec - start->tv_usec) / 1000;
+}
+
 /* must be called with the render lock */
 static void
 render_last_buffer (GstWaylandSink * sink, gboolean redraw)
@@ -838,10 +845,17 @@ render_last_buffer (GstWaylandSink * sink, gboolean redraw)
   callback = wl_surface_frame (surface);
   wl_callback_add_listener (callback, &frame_callback_listener, sink);
 
+  struct timeval cur_render_time;
+  memset (&cur_render_time, 0, sizeof(struct timeval));
+  gettimeofday(&cur_render_time, NULL);
   if (G_UNLIKELY (sink->video_info_changed && !redraw)) {
     info = &sink->video_info;
     sink->video_info_changed = FALSE;
+    if ((sink->render_time.tv_sec != 0) && (sink->render_time.tv_usec != 0)) {
+      GST_INFO_OBJECT (sink, "latency of resolution change is %dms", caluculate_interval_ms(&sink->render_time, &cur_render_time));
+    }
   }
+  memcpy (&sink->render_time, &cur_render_time, sizeof(struct timeval));
   gst_wl_window_render (sink->window, wlbuffer, info);
 }
 
