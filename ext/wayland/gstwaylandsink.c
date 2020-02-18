@@ -480,7 +480,7 @@ gst_wayland_sink_setup_egl (GstWaylandSink * sink)
     }
 
     if (sink->eglCreateWaylandBufferFromImage == NULL) {
-      GST_ERROR_OBJECT(sink,"Failed to get EGL_WL_create_wayland_buffer_from_image");	
+      GST_ERROR_OBJECT(sink,"Failed to get EGL_WL_create_wayland_buffer_from_image");
     }
   }
 }
@@ -896,7 +896,7 @@ gst_wayland_sink_create_wl_buffer(GstWaylandSink *sink, GstWlBuffer *self,
   /* MSM8996: Updated the offset with correct width allignment */
   attribs[13] = ionBufFdMeta->offset + ((w + 127) & ~127) * ((h + 31) & ~31);
 
-  GST_DEBUG_OBJECT(sink, "create wl buffer from elg :%p fd %d size  %d, w h %d %d",	
+  GST_DEBUG_OBJECT(sink, "create wl buffer from elg :%p fd %d size  %d, w h %d %d",
     sink->egldpy,ionBufFdMeta->fd,ionBufFdMeta->size,w ,h);
 
   eglimg = sink->eglCreateImage(sink->egldpy, EGL_NO_CONTEXT, EGL_LINUX_DMA_BUF_EXT, NULL, attribs);
@@ -1228,6 +1228,14 @@ static int gbm_swframe_fill(GstWaylandSink* sink, int idx, GstBuffer* gbm_buf, G
 }
 #endif
 
+void
+_set_old_flag_for_old_wlbuffer (gpointer key, gpointer value, gpointer user_data)
+{
+  GstWlBuffer *wl_buf = (GstWlBuffer*) value;
+  if (wl_buf)
+    wl_buf->old_config = TRUE;
+}
+
 static GstFlowReturn
 gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
 {
@@ -1281,9 +1289,9 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
         gst_util_uint64_scale_int_round (info->width, info->par_n, info->par_d);
      sink->window->video_height = info->height;
 
-     /*reset buffer table while video info change */
+     /*mark the old wayland buffer of buffer table while video info change */
      if (sink->buffer_table)
-         g_hash_table_remove_all(sink->buffer_table);
+         g_hash_table_foreach (sink->buffer_table, _set_old_flag_for_old_wlbuffer, NULL);
 
      /* set the initial size to be the same as the reported video size */
      if (gst_wl_window_is_toplevel (sink->window))
@@ -1473,6 +1481,11 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
     GST_LOG_OBJECT (sink, "egl buffer %p fd %d offset %d ", buffer,ionBufFdMeta->fd,ionBufFdMeta->offset);
 #endif
     gstwlbuf = (GstWlBuffer *) g_hash_table_lookup(sink->buffer_table, &key);
+    if (gstwlbuf && gstwlbuf->old_config) {
+      g_hash_table_remove (sink->buffer_table, &key);
+      GST_LOG_OBJECT (sink, "remove the old wl buffer:%p", gstwlbuf);
+      gstwlbuf = NULL;
+    }
     /* the underlying memory may be changed when the new gstbuffer
      * has same fd and offset of an old gstbuffer to which a gstwlbuf
      * was related */
@@ -1509,6 +1522,7 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
       gint64 *bufkey = g_malloc(sizeof(*bufkey));
       gstwlbuf = g_object_new (GST_TYPE_WL_BUFFER, NULL);
       *bufkey = key;
+      gstwlbuf->old_config = FALSE;
 
       wlbufops.create (sink, gstwlbuf, ionBufFdMeta);
 
