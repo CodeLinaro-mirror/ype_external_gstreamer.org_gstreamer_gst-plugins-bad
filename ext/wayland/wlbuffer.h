@@ -45,6 +45,7 @@ struct _GstWlBuffer
   GstWlDisplay *display;
   guint8 *data;
   gboolean used_by_compositor;
+  gboolean old_config;
 };
 
 struct _GstWlBufferClass
