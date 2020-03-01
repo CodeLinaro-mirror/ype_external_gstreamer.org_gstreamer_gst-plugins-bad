@@ -1465,8 +1465,6 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
   }else{
     wlbuf_ops wlbufops;
     GstMemory *mem_bak = NULL;
-    GST_LOG_OBJECT (sink, "buffer %p does not have a wl_buffer from our "
-					"display, creating it", buffer);
 
     if (G_UNLIKELY (!sink->buffer_table)) {
       sink->buffer_table = g_hash_table_new_full (g_int64_hash, g_int64_equal,
