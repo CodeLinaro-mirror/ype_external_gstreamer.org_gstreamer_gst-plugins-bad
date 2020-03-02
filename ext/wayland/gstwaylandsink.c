@@ -1275,6 +1275,9 @@ gst_wayland_sink_render (GstBaseSink * bsink, GstBuffer * buffer)
          ret = GST_FLOW_ERROR;
          goto done;
 #else
+         GST_LOG_OBJECT (sink, "buffer %p does not have a wl_buffer from our "
+                "display, creating it", buffer);
+
          mem = gst_buffer_peek_memory (buffer, 0);
 
          GST_LOG_OBJECT (sink, "software buffer %p mem size %p %d", buffer,mem, mem->size);
@@ -1326,8 +1329,6 @@ gst_wayland_sink_render (GstBaseSink * bsink, GstBuffer * buffer)
      } else {
          wlbuf_ops wlbufops;
          GstMemory *mem_bak = NULL;
-         GST_LOG_OBJECT (sink, "buffer %p does not have a wl_buffer from our "
-                "display, creating it", buffer);
 
          if (G_UNLIKELY (!sink->buffer_table)) {
             sink->buffer_table = g_hash_table_new_full (g_int64_hash, g_int64_equal,
