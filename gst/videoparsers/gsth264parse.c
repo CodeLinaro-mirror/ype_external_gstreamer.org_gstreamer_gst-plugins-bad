@@ -1008,50 +1008,6 @@ gst_h264_parse_process_nal (GstH264Parse * h264parse, GstH264NalUnit * nalu)
     GstBuffer *buf;
 
     GST_LOG_OBJECT (h264parse, "collecting NAL in AVC frame");
-    /* workaround: the sps/pps may not be contiguous, then
-     * feeding data(pps-idr-idr-...) without sps shall
-     * cause f/w decoder get stuck. so add sps before pps
-     * to ensure the data looks like sps-pps-idr-... */
-    if (h264parse->format == GST_H264_PARSE_FORMAT_BYTE &&
-        h264parse->align == GST_H264_PARSE_ALIGN_AU) {
-      if (GST_H264_PARSE_STATE_VALID (h264parse,
-            GST_H264_PARSE_STATE_VALID_PICTURE_HEADERS) &&
-          (nal_type == GST_H264_NAL_PPS)) {
-        gconstpointer data;
-        gboolean add_sps = FALSE;
-
-        if ((data = gst_adapter_map (h264parse->frame_out, 5))) {
-          GstH264NalUnit inn_nalu;
-          gst_h264_parser_identify_nalu_unchecked (h264parse->nalparser,
-              data, 0, 5, &inn_nalu);
-          if (inn_nalu.type != GST_H264_NAL_SPS)
-            add_sps = TRUE;
-
-          gst_adapter_unmap (h264parse->frame_out);
-        } else {
-          /* no expected sps */
-          add_sps = TRUE;
-        }
-
-        if (add_sps) {
-          guint id = 0;
-          GstBuffer *sps_buf, *wrap_buf;
-
-          GST_DEBUG_OBJECT (h264parse, "no sps before pps, try to add one");
-          if (h264parse->nalparser->last_sps)
-            id = h264parse->nalparser->last_sps->id;
-
-          if ((sps_buf = h264parse->sps_nals[id])) {
-            GstMapInfo map;
-            gst_buffer_map (sps_buf, &map, GST_MAP_READ);
-            wrap_buf = gst_h264_parse_wrap_nal (h264parse,
-                GST_H264_PARSE_FORMAT_BYTE, map.data, map.size);
-            gst_adapter_push (h264parse->frame_out, wrap_buf);
-            gst_buffer_unmap (sps_buf, &map);
-          }
-        }
-      }
-    }
     buf = gst_h264_parse_wrap_nal (h264parse, h264parse->format,
         nalu->data + nalu->offset, nalu->size);
     gst_adapter_push (h264parse->frame_out, buf);
