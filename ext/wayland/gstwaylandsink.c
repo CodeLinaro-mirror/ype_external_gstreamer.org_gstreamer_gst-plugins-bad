@@ -1510,6 +1510,7 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
       *bufkey = key;
 
       wlbufops.create (sink, gstwlbuf, ionBufFdMeta);
+      GST_LOG_OBJECT(sink, "Created new wl buf %p. Usually, needn't create new wl buf for each frame showing", gstwlbuf->wlbuffer);
 
       if (gstwlbuf->wlbuffer) {
         wlbufops.add (buffer, sink->display, gstwlbuf);
