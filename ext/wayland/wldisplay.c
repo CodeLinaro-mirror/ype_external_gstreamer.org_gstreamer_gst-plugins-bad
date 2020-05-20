@@ -313,19 +313,21 @@ gst_wl_display_new_existing (struct wl_display * display,
   g_return_val_if_fail (display != NULL, NULL);
 
   self = g_object_new (GST_TYPE_WL_DISPLAY, NULL);
+  g_return_val_if_fail (self != NULL, NULL);
   self->display = display;
   self->display_wrapper = wl_proxy_create_wrapper (display);
   self->own_display = take_ownership;
 
   self->queue = wl_display_create_queue (self->display);
-
-  wl_proxy_set_queue ((struct wl_proxy *) self->display_wrapper, self->queue);
-  self->registry = wl_display_get_registry (self->display_wrapper);
+  if (self->display_wrapper && self->queue) {
+    wl_proxy_set_queue ((struct wl_proxy *) self->display_wrapper, self->queue);
+    self->registry = wl_display_get_registry (self->display_wrapper);
+  }
   wl_registry_add_listener (self->registry, &registry_listener, self);
 
   /* we need exactly 2 roundtrips to discover global objects and their state */
   for (i = 0; i < 2; i++) {
-    if (wl_display_roundtrip_queue (self->display, self->queue) < 0) {
+    if (self->queue && wl_display_roundtrip_queue (self->display, self->queue) < 0) {
       *error = g_error_new (g_quark_from_static_string ("GstWlDisplay"), 0,
           "Error communicating with the wayland display");
       g_object_unref (self);
