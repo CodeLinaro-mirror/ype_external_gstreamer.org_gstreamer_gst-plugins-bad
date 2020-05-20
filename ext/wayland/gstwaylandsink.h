@@ -34,11 +34,12 @@
 #include <wayland-egl.h>
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
-#include <EGL/eglwaylandext.h>
 
 
 #include "wldisplay.h"
 #include "wlwindow.h"
+
+typedef struct wl_buffer * (EGLAPIENTRYP PFNEGLCREATEWAYLANDBUFFERFROMIMAGEWL) (EGLDisplay dpy, EGLImageKHR image);
 
 G_BEGIN_DECLS
 
