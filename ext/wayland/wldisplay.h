@@ -66,7 +66,7 @@ struct _GstWlDisplay
   struct ivi_application *ivi_application;
   struct wp_viewporter *viewporter;
   struct zwp_linux_dmabuf_v1 *dmabuf;
-  struct gbm_buffer_backend *gbmbuf;
+  struct gbm_buffer_backend *gbmbuf_backend;
   GArray *shm_formats;
   GArray *dmabuf_formats;
 

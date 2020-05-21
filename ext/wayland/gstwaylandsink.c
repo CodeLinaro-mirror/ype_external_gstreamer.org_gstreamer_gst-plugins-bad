@@ -979,8 +979,8 @@ gst_wayland_sink_create_wl_buffer_gbm (GstWaylandSink *sink,GstWlBuffer * self, 
 #ifdef USE_GBM
         char * depth_flag;
         int i=0;
-        if (sink->display->gbmbuf) {
-           struct gbm_buffer_params *params = gbm_buffer_backend_create_params(sink->display->gbmbuf);
+        if (sink->display->gbmbuf_backend) {
+           struct gbm_buffer_params *params = gbm_buffer_backend_create_params(sink->display->gbmbuf_backend);
            gbm_buffer_params_add_listener(params, &gbmbuf_params_listener, self);
 
            GST_DEBUG_OBJECT(self, "Fd : %d, Meta Fd : %d",ionBufFdMeta->fd, ionBufFdMeta->meta_fd);
@@ -1328,6 +1328,10 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
   wlbuffer = gst_buffer_get_wl_buffer (buffer);
 
   if (G_LIKELY (wlbuffer && wlbuffer->display == sink->display)) {
+    //Usually, this log display once because the "1st" frame is just that prerolled frame.
+    //Generally speaking, those subsequent gstbuf are new created by hw decoder each time.
+    //However, for qvconv and some other plugin, they won't create gstbuf each time. Then,
+    //below log could occur for each frame.
     GST_LOG_OBJECT (sink, "buffer %p has a wl_buffer from our display, "
         "writing directly", buffer);
     to_render = buffer;
@@ -1335,6 +1339,7 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
   }
 
   ionBufFdMeta = gst_wayland_sink_read_ionbuffd(sink, buffer);
+  g_warn_if_fail(ionBufFdMeta && "Do not support non ion-like buffer any more!");
   if (!ionBufFdMeta) {
 #ifdef DISABLE_SHM
     GST_ERROR_OBJECT (sink, "As shm is disabled, code should not go here");
@@ -1494,7 +1499,7 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
 
     /* it would be better to just initiate ops once at global resource
      * registry and move related parts to wlbuffer module */
-    if (sink->display->gbmbuf) {
+    if (sink->display->gbmbuf_backend) {
       wlbufops.create = gst_wayland_sink_create_wl_buffer_gbm;
       wlbufops.add = gst_buffer_add_gbm_wl_buffer;
       wlbufops.set = gst_buffer_set_gbm_wl_buffer;
@@ -1523,7 +1528,7 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
         g_hash_table_insert (sink->buffer_table, bufkey, gstwlbuf);
       } else {
         g_object_unref (gstwlbuf);
-        if (sink->display->gbmbuf) {
+        if (sink->display->gbmbuf_backend) {
           GST_WARNING_OBJECT (sink,
                  " we can not get the wl buffer in time, ignore it");
           goto done;
