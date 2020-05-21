@@ -87,8 +87,8 @@ gst_wl_display_finalize (GObject * gobject)
   if (self->dmabuf)
     zwp_linux_dmabuf_v1_destroy (self->dmabuf);
 
-  if (self->gbmbuf)
-    gbm_buffer_backend_destroy(self->gbmbuf);
+  if (self->gbmbuf_backend)
+    gbm_buffer_backend_destroy(self->gbmbuf_backend);
 
   if (self->wl_shell)
     wl_shell_destroy (self->wl_shell);
@@ -239,7 +239,7 @@ registry_handle_global (void *data, struct wl_registry *registry,
   else if (g_strcmp0 (interface, "gbm_buffer_backend") == 0) {
     GST_LOG("GBM BUF Interface registry");
     /*Adding gbm_buffer here*/
-    self->gbmbuf = wl_registry_bind(registry, id,
+    self->gbmbuf_backend = wl_registry_bind(registry, id,
         &gbm_buffer_backend_interface, 1);
   }
 
