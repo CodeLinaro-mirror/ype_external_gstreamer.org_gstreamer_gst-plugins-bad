@@ -11,6 +11,7 @@ vparse_sources = [
   'gstvc1parse.c',
   'gsth265parse.c',
   'gstjpeg2000parse.c',
+  'gstvp9parse.c',
 ]
 
 gstvideoparsersbad = library('gstvideoparsersbad',

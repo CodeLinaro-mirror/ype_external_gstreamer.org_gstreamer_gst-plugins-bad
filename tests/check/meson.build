@@ -49,6 +49,7 @@ base_tests = [
   [['elements/rtponviftimestamp.c']],
   [['elements/videoframe-audiolevel.c']],
   [['elements/viewfinderbin.c']],
+  [['elements/vp9parse.c'], false, [gstcodecparsers_dep]],
   [['libs/h264parser.c'], false, [gstcodecparsers_dep]],
   [['libs/h265parser.c'], false, [gstcodecparsers_dep]],
   [['libs/insertbin.c'], false, [gstinsertbin_dep]],
