@@ -336,6 +336,18 @@ if test "x$HAVE_X11" = "xyes"; then
   AC_DEFINE(HAVE_X11, 1, [Define if you have X11 library])
 fi
 
+dnl check gbm.h to decide ion meta mode
+if [ test ${STAGING_INCDIR} ]; then
+  saved_compiling=$cross_compiling
+  cross_compiling=no
+  AC_CHECK_FILE(${STAGING_INCDIR}/gbm.h,
+                [AC_DEFINE(USE_GBM, [], [define USE_GBM macro])],
+                [])
+  cross_compiling=$saved_compiling
+else
+  AC_MSG_RESULT([without STAGING_INCDIR, may cause check result not credible])
+fi
+
 dnl exif (used on jifmux tests) ****
 PKG_CHECK_MODULES(EXIF, libexif >= 0.6.16, HAVE_EXIF="yes", HAVE_EXIF="no")
 AC_SUBST(EXIF_LIBS)
@@ -2589,6 +2601,7 @@ gst-libs/gst/wayland/Makefile
 gst-libs/gst/webrtc/Makefile
 gst-libs/gst/player/Makefile
 gst-libs/gst/audio/Makefile
+gst-libs/gst/ionbuf/Makefile
 gst-libs/gst/opencv/Makefile
 sys/Makefile
 sys/dshowdecwrapper/Makefile
@@ -2724,6 +2737,8 @@ pkgconfig/gstreamer-webrtc.pc
 pkgconfig/gstreamer-webrtc-uninstalled.pc
 pkgconfig/gstreamer-bad-audio.pc
 pkgconfig/gstreamer-bad-audio-uninstalled.pc
+pkgconfig/gstreamer-ionbuf.pc
+pkgconfig/gstreamer-ionbuf-uninstalled.pc
 tools/Makefile
 m4/Makefile
 )

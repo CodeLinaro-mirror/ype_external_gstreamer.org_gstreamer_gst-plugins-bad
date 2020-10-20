@@ -7,7 +7,7 @@ OPENCV_DIR=opencv
 endif
 
 SUBDIRS = uridownloader adaptivedemux interfaces basecamerabinsrc codecparsers \
-	 insertbin mpegts audio sctp player isoff webrtc $(WAYLAND_DIR) \
+	 insertbin mpegts audio sctp player isoff webrtc ionbuf $(WAYLAND_DIR) \
 	 $(OPENCV_DIR)
 
 noinst_HEADERS = gst-i18n-plugin.h gettext.h glib-compat-private.h

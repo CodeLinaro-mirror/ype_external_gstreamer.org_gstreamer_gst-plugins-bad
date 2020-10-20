@@ -132,6 +132,7 @@ check_headers = [
   ['HAVE_WINDOWS_H', 'windows.h'],
   ['HAVE_WINSOCK2_H', 'winsock2.h'],
   ['HAVE_WS2TCPIP_H', 'ws2tcpip.h'],
+  ['USE_GBM', 'gbm.h'],
 ]
 
 foreach h : check_headers
@@ -419,6 +420,11 @@ plugins_pkgconfig_install_dir = join_paths(plugins_install_dir, 'pkgconfig')
 if get_option('default_library') == 'shared'
   # If we don't build static plugins there is no need to generate pc files
   plugins_pkgconfig_install_dir = disabler()
+endif
+
+bad_kernel_path = get_option('kernel_path')
+if bad_kernel_path != ''
+  gst_plugins_bad_args += ['-I' + bad_kernel_path]
 endif
 
 subdir('gst-libs')
