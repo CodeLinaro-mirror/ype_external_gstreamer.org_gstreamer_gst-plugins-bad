@@ -159,6 +159,63 @@ gstmemory_disposed (GstWlBuffer * self)
   g_object_unref (self);
 }
 
+static void
+eglbuffer_release (void *data, struct wl_buffer *wl_buffer)
+{
+  GstWlBuffer *self = data;
+  GstBuffer *buf = self->current_gstbuffer;
+
+  GST_LOG_OBJECT (self, "eglwl_buffer::release (GstBuffer: %p)", self->current_gstbuffer);
+
+  self->used_by_compositor = FALSE;
+  self->current_gstbuffer = NULL;
+
+  /* unref should be last, because it may end up destroying the GstWlBuffer */
+  gst_buffer_unref (buf);
+}
+
+static const struct wl_buffer_listener eglbuffer_listener = {
+  eglbuffer_release
+};
+static void
+eglgstbuffer_disposed (GstWlBuffer * self)
+{
+  g_assert (!self->used_by_compositor);
+  self->current_gstbuffer = NULL;
+
+  GST_TRACE_OBJECT (self, "eglowning GstBuffer was finalized");
+
+}
+
+void
+gst_buffer_add_eglwl_buffer (GstBuffer * gstbuffer,
+    GstWlDisplay * display, GstWlBuffer * self)
+{
+  self->current_gstbuffer = gstbuffer;
+  self->display = display;
+  self->gstmem = gst_buffer_peek_memory (gstbuffer, 0);
+
+  gst_wl_display_register_buffer (self->display, self->gstmem, self);
+
+  wl_buffer_add_listener (self->wlbuffer, &eglbuffer_listener, self);
+
+  gst_mini_object_weak_ref (GST_MINI_OBJECT (self->gstmem),
+      (GstMiniObjectNotify) eglgstbuffer_disposed, self);
+}
+
+void
+gst_buffer_set_eglwl_buffer (GstWlBuffer *self,GstBuffer * gstbuffer)
+{
+  self->current_gstbuffer = gstbuffer;
+  self->gstmem = gst_buffer_peek_memory (gstbuffer, 0);
+  gst_wl_display_register_buffer (self->display, self->gstmem, self);
+  wl_buffer_set_user_data(self->wlbuffer, self);
+
+  gst_mini_object_weak_ref (GST_MINI_OBJECT (self->gstmem),
+      (GstMiniObjectNotify) eglgstbuffer_disposed, self);
+
+}
+
 GstWlBuffer *
 gst_buffer_add_wl_buffer (GstBuffer * gstbuffer, struct wl_buffer *wlbuffer,
     GstWlDisplay * display)
