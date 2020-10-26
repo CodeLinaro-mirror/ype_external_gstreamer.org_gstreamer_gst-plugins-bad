@@ -47,6 +47,12 @@
 #include "wlshmallocator.h"
 #include "wllinuxdmabuf.h"
 
+#include <stdlib.h>
+#include <string.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <sys/mman.h>
+
 #include <gst/wayland/wayland.h>
 #include <gst/video/videooverlay.h>
 
@@ -67,7 +73,11 @@ enum
 
 GST_DEBUG_CATEGORY (gstwayland_debug);
 #define GST_CAT_DEFAULT gstwayland_debug
+#include <gst/ionbuf/gstionbuf_meta.h>
 
+#include <EGL/egl.h>
+#include <EGL/eglext.h>
+#include <drm/drm_fourcc.h>
 #define WL_VIDEO_FORMATS \
     "{ BGRx, BGRA, RGBx, xBGR, xRGB, RGBA, ABGR, ARGB, RGB, BGR, " \
     "RGB16, BGR16, YUY2, YVYU, UYVY, AYUV, NV12, NV21, NV16, " \
@@ -159,6 +169,20 @@ gst_wayland_pool_class_init (GstWaylandPoolClass * klass)
 static void
 gst_wayland_pool_init (GstWaylandPool * pool)
 {
+}
+static GstIonBufFdMeta  *gst_wayland_sink_read_ionbuffd (GstWaylandSink *sink, GstBuffer * buf) {
+
+  GstIonBufFdMeta *meta = gst_buffer_get_ionfd_meta(buf);
+  if (!meta) {
+    GST_ERROR_OBJECT(sink, "Unable to read ionBufFd from buffer %p.", buf);
+    return NULL;
+  }
+ #ifdef USE_GBM
+    GST_INFO("read ion buff meta: fd %d, offset %u, size %u, ubwc %d, meta_fd %d, width %u, height %u, format %d", meta->fd, meta->offset, meta->size, meta->ubwc, meta->meta_fd, meta->width, meta->height, meta->format);
+#else
+    GST_INFO("read ion buff meta: fd %d, offset %u, size %u, ubwc %d", meta->fd, meta->offset, meta->size, meta->ubwc);
+#endif
+  return meta;
 }
 
 static void
@@ -284,6 +308,10 @@ gst_wayland_sink_finalize (GObject * object)
 
   if (sink->last_buffer)
     gst_buffer_unref (sink->last_buffer);
+  if (sink->buffer_table)
+    g_hash_table_destroy(sink->buffer_table);
+  if (sink->egldpy)
+    eglTerminate(sink->egldpy);
   if (sink->display)
     g_object_unref (sink->display);
   if (sink->window)
@@ -315,6 +343,39 @@ gst_wayland_sink_set_display_from_context (GstWaylandSink * sink,
         ("Could not set display handle"),
         ("Failed to use the external wayland display: '%s'", error->message));
     g_error_free (error);
+  }
+}
+
+gst_wayland_sink_setup_egl (GstWaylandSink * sink)
+{
+  if (sink->display) {
+    EGLDisplay egldpy;
+    int major = 0, minor = 0;
+    /* Setup EGL */
+    egldpy = eglGetDisplay(sink->display->display);
+    if (! eglInitialize(egldpy, &major, &minor)) {
+      sink->egldpy = EGL_NO_DISPLAY;
+      GST_ERROR_OBJECT(sink, "Failed to initialise EGLDisplay");
+      return;
+    }
+
+    sink->egldpy = egldpy;
+
+    sink->eglCreateImage =
+      (PFNEGLCREATEIMAGEKHRPROC)eglGetProcAddress("eglCreateImageKHR");
+    sink->eglDestroyImage =
+      (PFNEGLDESTROYIMAGEKHRPROC)eglGetProcAddress("eglDestroyImageKHR");
+    sink->eglCreateWaylandBufferFromImage =
+      (PFNEGLCREATEWAYLANDBUFFERFROMIMAGEWL)
+        eglGetProcAddress("eglCreateWaylandBufferFromImageWL");
+
+    if (sink->eglCreateImage == NULL || sink->eglDestroyImage == NULL) {
+      GST_ERROR_OBJECT(sink, "Failed to get EGL_KHR_image_base");
+    }
+
+    if (sink->eglCreateWaylandBufferFromImage == NULL) {
+      GST_ERROR_OBJECT(sink,"Failed to get EGL_WL_create_wayland_buffer_from_image");
+    }
   }
 }
 
@@ -364,6 +425,7 @@ gst_wayland_sink_find_display (GstWaylandSink * sink)
         }
       }
     }
+    gst_wayland_sink_setup_egl(sink);
   }
 
   g_mutex_unlock (&sink->display_lock);
@@ -415,6 +477,13 @@ gst_wayland_sink_change_state (GstElement * element, GstStateChange transition)
        * restarted (GstVideoOverlay behaves like that in other sinks)
        */
       if (sink->display && !sink->window) {     /* -> the window was toplevel */
+        /* MSM8996: Egldisplay should get destroyed before clearing the display
+         * object.
+         */
+        if (sink->egldpy) {
+          eglTerminate(sink->egldpy);
+          sink->egldpy = EGL_NO_DISPLAY;
+        }
         g_clear_object (&sink->display);
         g_mutex_lock (&sink->render_lock);
         sink->redraw_pending = FALSE;
@@ -669,6 +738,165 @@ on_window_closed (GstWlWindow * window, gpointer user_data)
       ("Output window was closed"), (NULL));
 }
 
+static void
+gst_wayland_sink_create_wl_buffer(GstWaylandSink *sink, GstWlBuffer *self,
+  GstIonBufFdMeta *ionBufFdMeta)
+{
+  EGLImageKHR eglimg;
+  struct wl_buffer *wlbuf;
+  EGLint attribs[] = {
+    EGL_WIDTH, 0,
+    EGL_HEIGHT, 0,
+    EGL_LINUX_DRM_FOURCC_EXT, DRM_FORMAT_NV12,
+    EGL_DMA_BUF_PLANE0_FD_EXT, 0,
+    EGL_DMA_BUF_PLANE0_OFFSET_EXT, 0,
+    EGL_DMA_BUF_PLANE1_FD_EXT, 0,
+    EGL_DMA_BUF_PLANE1_OFFSET_EXT, 0,
+    EGL_NONE};
+  int w = sink->video_info.width;
+  int h = sink->video_info.height;
+
+  attribs[1]  = w;
+  attribs[3]  = h;
+  attribs[7]  = ionBufFdMeta->fd;
+  attribs[9] = ionBufFdMeta->offset;
+  attribs[11] = ionBufFdMeta->fd;
+  /* MSM8996: Updated the offset with correct width allignment */
+  attribs[13] = ionBufFdMeta->offset + ((w + 127) & ~127) * ((h + 31) & ~31);//TODO: not use hardcode, should use video meta info (gst_buffer_get_video_meta()) to set UV planer's offset
+
+  GST_DEBUG_OBJECT(sink, "create wl buffer from elg :%p fd %d size  %d, w h %d %d",
+    sink->egldpy,ionBufFdMeta->fd,ionBufFdMeta->size,w ,h);
+
+  eglimg = sink->eglCreateImage(sink->egldpy, EGL_NO_CONTEXT, EGL_LINUX_DMA_BUF_EXT, NULL, attribs);
+  if (eglimg == EGL_NO_IMAGE_KHR) {
+    GST_WARNING_OBJECT(sink, "failed to create EGLImage");
+    if (self)
+    self->wlbuffer = NULL;
+  }
+
+  wlbuf = sink->eglCreateWaylandBufferFromImage(sink->egldpy, eglimg);
+
+  if (wlbuf)
+    wl_proxy_set_queue((struct wl_proxy*)wlbuf, sink->display->queue);
+
+  sink->eglDestroyImage(sink->egldpy, eglimg);
+
+  if (self)
+    self->wlbuffer = wlbuf;
+  else if (wlbuf)
+    wl_buffer_destroy (wlbuf);
+}
+
+static void
+sync_callback (void *data, struct wl_callback *callback, uint32_t serial)
+{
+  gboolean *done = data;
+  *done = TRUE;
+}
+
+static const struct wl_callback_listener sync_listener = {
+  sync_callback
+};
+
+static void
+gbmbuf_create_succeeded(void *data, struct gbm_buffer_params *params, struct wl_buffer *new_buffer)
+{
+	GstWlBuffer * self = data;
+	self->wlbuffer = new_buffer;
+	GST_LOG(" gbmbuf_create_succeeded wl_buffer : %p",self->wlbuffer);
+	gbm_buffer_params_destroy(params);
+}
+
+static void
+gbmbuf_create_failed(void *data, struct gbm_buffer_params *params)
+{
+	GstWlBuffer * self = data;
+	gbm_buffer_params_destroy(params);
+}
+
+static const struct gbm_buffer_params_listener gbmbuf_params_listener = {
+	gbmbuf_create_succeeded,
+	gbmbuf_create_failed
+};
+
+static void
+gst_wayland_sink_create_wl_buffer_gbm (GstWaylandSink *sink,GstWlBuffer * self, GstIonBufFdMeta *ionBufFdMeta)
+{
+#ifdef USE_GBM
+        char * depth_flag;
+        int i=0;
+        if (sink->display->gbmbuf_backend) {
+           struct gbm_buffer_params *params = gbm_buffer_backend_create_params(sink->display->gbmbuf_backend);
+           gbm_buffer_params_add_listener(params, &gbmbuf_params_listener, self);
+
+           GST_DEBUG_OBJECT(self, "Fd : %d, Meta Fd : %d",ionBufFdMeta->fd, ionBufFdMeta->meta_fd);
+           guint32 format = gst_video_format_to_fourcc (sink->video_info.finfo->format);
+           GST_DEBUG_OBJECT(self, "width: %d, height : %d",sink->video_info.width, sink->video_info.height);
+           gbm_buffer_params_create(params, ionBufFdMeta->fd, ionBufFdMeta->meta_fd,
+                sink->video_info.width, sink->video_info.height,format,GBM_BUFFER_PARAMS_FLAGS_Y_INVERT);
+           GST_DEBUG_OBJECT(self, "waiting for callback from gbm_buffer_params_create()");
+        }
+        wl_display_roundtrip (sink->display->display);
+
+        while((self->wlbuffer == NULL) && i < 6) {
+           usleep(5000);
+           i++;
+        }
+
+        if (self->wlbuffer == NULL)
+          GST_WARNING_OBJECT(self, "time out while waiting for wlbuffer being created for gbm backend ");
+        return;
+#else
+    self->wlbuffer = NULL;
+    GST_ERROR_OBJECT (sink, "gbm fundamental model is missed");
+#endif
+}
+
+static void
+destroy_gstwl_buffer(gpointer data)
+{
+  GstWlBuffer *gstwlbuf = (GstWlBuffer *)data;
+  g_object_unref (gstwlbuf);
+}
+
+typedef struct _wlbuf_ops {
+  void (*create) (GstWaylandSink *sink, GstWlBuffer * self,
+    GstIonBufFdMeta *ionBufFdMeta);
+  void (*add) (GstBuffer * gstbuffer, GstWlDisplay * display,
+    GstWlBuffer * self);
+  void (*set) (GstWlBuffer *self, GstBuffer * gstbuffer);
+} wlbuf_ops;
+
+gboolean
+_set_old_flag_and_remove_too_old (gpointer key, gpointer value, gpointer user_data)
+{
+  GstWlBuffer *wl_buf = (GstWlBuffer*) value;
+  if (wl_buf) {
+    if (wl_buf->old_config) {
+      GST_DEBUG("will remove gstwlbuf %p, data %p", wl_buf, wl_buf->data);
+      return TRUE;  //that wl_buf is too old, belong to previous of previous resolution, should remove
+    }else{
+      wl_buf->old_config = TRUE;  //that wl_buf belong to previous resolution, set old flag
+    }
+  }
+  return FALSE;
+}
+
+gboolean
+_remove_old_n (gpointer key, gpointer value, gpointer user_data)
+{
+  int n = *(int*)user_data;
+  GstWlBuffer *wl_buf = (GstWlBuffer*) value;
+  if (n <= 0) {
+    return FALSE;
+  }else if (wl_buf && wl_buf->old_config) {
+    *(int*)user_data = n - 1;  //count - 1
+    GST_DEBUG("will remove gstwlbuf %p, data %p, n %d", wl_buf, wl_buf->data, n);
+    return TRUE;  //remove this item
+  }
+  return FALSE;
+}
+
 static GstFlowReturn
 gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
 {
@@ -679,10 +907,13 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
   GstVideoFormat format;
   GstVideoInfo old_vinfo;
   GstMemory *mem;
+  GstMemory *memory = NULL;
   struct wl_buffer *wbuf = NULL;
-
+  GstWlBuffer *gstwlbuf = NULL;
+  gint64 key;
   GstFlowReturn ret = GST_FLOW_OK;
 
+  GstIonBufFdMeta *ionBufFdMeta = NULL;
   g_mutex_lock (&sink->render_lock);
 
   GST_LOG_OBJECT (sink, "render buffer %p", buffer);
@@ -702,7 +933,28 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
           G_CALLBACK (on_window_closed), sink, 0);
     }
   }
+  if (sink->video_info_changed)
+  {
+     GstVideoRectangle *render_rectangle = &sink->window->render_rectangle;
+     const GstVideoInfo *info = &sink->video_info;
+     sink->window->video_width =
+        gst_util_uint64_scale_int_round (info->width, info->par_n, info->par_d);
+     sink->window->video_height = info->height;
 
+     /*remove too old wayland bufs, and mark other wayland bufs as old in table while video info change */
+     if (sink->buffer_table) {
+         g_hash_table_foreach_remove (sink->buffer_table, _set_old_flag_and_remove_too_old, NULL);
+         sink->buffer_table_has_old = TRUE;
+     }
+
+     /* set the initial size to be the same as the reported video size */
+     if (gst_wl_window_is_toplevel (sink->window))
+         gst_wl_window_set_render_rectangle (sink->window,
+            render_rectangle->x, render_rectangle->y, info->width, info->height);
+     else
+        gst_wl_window_set_render_rectangle (sink->window,
+            render_rectangle->x, render_rectangle->y, render_rectangle->w, render_rectangle->h);
+  }
   /* drop buffers until we get a frame callback */
   if (sink->redraw_pending) {
     GST_LOG_OBJECT (sink, "buffer %p dropped (redraw pending)", buffer);
@@ -716,10 +968,110 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
   wlbuffer = gst_buffer_get_wl_buffer (buffer);
 
   if (G_LIKELY (wlbuffer && wlbuffer->display == sink->display)) {
+    //Usually, this log display once because the "1st" frame is just that prerolled frame.
+    //Generally speaking, those subsequent gstbuf are new created by hw decoder each time.
+    //However, for qvconv and some other plugin, they won't create gstbuf each time. Then,
+    //below log could occur for each frame.
     GST_LOG_OBJECT (sink, "buffer %p has a wl_buffer from our display, "
         "writing directly", buffer);
     to_render = buffer;
     goto render;
+  }
+
+  ionBufFdMeta = gst_wayland_sink_read_ionbuffd(sink, buffer);
+  g_warn_if_fail(ionBufFdMeta && "Do not support non ion-like buffer any more!");
+  if (G_LIKELY(ionBufFdMeta)) {
+    wlbuf_ops wlbufops;
+    guint8* data_bak = NULL;
+
+    if (G_UNLIKELY (!sink->buffer_table)) {
+      sink->buffer_table = g_hash_table_new_full (g_int64_hash, g_int64_equal,
+                             g_free, destroy_gstwl_buffer);
+    }
+
+    if (gst_buffer_n_memory (buffer)) {
+      GstMapInfo map;
+      memory = gst_buffer_get_memory (buffer, 0);
+      gst_memory_map (memory, &map, GST_MAP_READ);
+      data_bak = map.data;
+      gst_memory_unmap (memory, &map);
+    }
+    if (memory)
+      gst_memory_unref (memory);
+
+    g_warn_if_fail(data_bak && "Only support gbm/ion buf with valid memory and data addr!");
+    if (data_bak) {
+      int need_remove_cnt = 1;
+      key = (gint64)data_bak;
+      gstwlbuf = (GstWlBuffer *) g_hash_table_lookup(sink->buffer_table, &key);
+      if (gstwlbuf && gstwlbuf->old_config) {
+        GST_INFO_OBJECT (sink, "remove the old wl buffer: %p, gstwlbuf->data %p, data addr %p", gstwlbuf, gstwlbuf->data, data_bak);
+        g_hash_table_remove (sink->buffer_table, &key);
+        gstwlbuf = NULL;
+        need_remove_cnt = 0;
+      }
+
+      if (need_remove_cnt > 0 && sink->buffer_table_has_old) {
+        sink->buffer_table_has_old = (0 == g_hash_table_foreach_remove(sink->buffer_table, _remove_old_n, &need_remove_cnt)) ? FALSE : TRUE;
+      }
+    }
+
+    /* it would be better to just initiate ops once at global resource
+     * registry and move related parts to wlbuffer module */
+    if (sink->display->gbmbuf_backend) {
+      wlbufops.create = gst_wayland_sink_create_wl_buffer_gbm;
+      wlbufops.add = gst_buffer_add_gbm_wl_buffer;
+      wlbufops.set = gst_buffer_set_gbm_wl_buffer;
+    } else {
+      wlbufops.create = gst_wayland_sink_create_wl_buffer;
+      wlbufops.add = gst_buffer_add_eglwl_buffer;
+      wlbufops.set = gst_buffer_set_eglwl_buffer;
+    }
+    if (!gstwlbuf) {
+      /* create a new wl_buffer */
+      gint64 *bufkey = g_malloc(sizeof(*bufkey));
+      gstwlbuf = g_object_new (GST_TYPE_WL_BUFFER, NULL);
+      *bufkey = key;
+      gstwlbuf->old_config = FALSE;
+
+      wlbufops.create (sink, gstwlbuf, ionBufFdMeta);
+      GST_LOG_OBJECT(sink, "Created new wl buf %p. Usually, needn't create new wl buf for each frame showing", gstwlbuf->wlbuffer);
+
+      if (gstwlbuf->wlbuffer) {
+        wlbufops.add (buffer, sink->display, gstwlbuf);
+
+        gstwlbuf->data = data_bak;
+        GST_LOG_OBJECT(sink, "Insert new entry:%p to hash table", data_bak);
+        g_hash_table_insert (sink->buffer_table, bufkey, gstwlbuf);
+      } else {
+        g_object_unref (gstwlbuf);
+        if (sink->display->gbmbuf_backend) {
+          GST_WARNING_OBJECT (sink,
+                 " we can not get the wl buffer in time, ignore it");
+          goto done;
+        } else {
+          /* to do :*/
+          goto no_wl_buffer;
+        }
+      }
+    } else {
+      if (gstwlbuf->used_by_compositor == TRUE) {
+        /* if we render the same buffer continuously */
+        GST_WARNING_OBJECT (sink,
+             "the last same buffer is still in rendering (e.g. changing video rate)");
+        goto done;
+      } else  /* update userdata */
+        wlbufops.set (gstwlbuf, buffer);
+    }
+    if (gstwlbuf) {
+      to_render = buffer;
+    } else {
+      GST_ERROR_OBJECT (sink, "could not create/get wl_buffer for ion fd meta case!");
+      ret = GST_FLOW_ERROR;
+      goto done;
+    }
+
+    goto render;	//latter code is original open source logic for open source community decoder, should skip them by "goto render"
   }
 
   /* update video info from video meta */
@@ -845,8 +1197,10 @@ render:
   gst_buffer_replace (&sink->last_buffer, to_render);
   render_last_buffer (sink, FALSE);
 
-  if (buffer != to_render)
+  if (buffer != to_render) {
+    GST_WARNING_OBJECT (sink, "buffer != to_render unref!");
     gst_buffer_unref (to_render);
+  }
   goto done;
 
 no_window_size:

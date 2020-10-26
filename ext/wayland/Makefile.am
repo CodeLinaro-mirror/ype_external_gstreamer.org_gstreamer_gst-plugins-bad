@@ -8,7 +8,12 @@ BUILT_SOURCES = \
 	fullscreen-shell-unstable-v1-protocol.c \
 	fullscreen-shell-unstable-v1-client-protocol.h \
 	xdg-shell-protocol.c \
-	xdg-shell-client-protocol.h
+	xdg-shell-client-protocol.h \
+	ivi-application-protocol.c \
+	ivi-application-client-protocol.h
+
+BUILT_SOURCES += gbm-buffer-backend-protocol.c \
+	gbm-buffer-backend-client-protocol.h
 
 libgstwaylandsink_la_SOURCES =  \
 	gstwaylandsink.c \
@@ -23,19 +28,25 @@ nodist_libgstwaylandsink_la_SOURCES = \
 	viewporter-protocol.c \
 	linux-dmabuf-unstable-v1-protocol.c \
 	fullscreen-shell-unstable-v1-protocol.c \
-	xdg-shell-protocol.c
+	xdg-shell-protocol.c \
+	ivi-application-protocol.c
+
+nodist_libgstwaylandsink_la_SOURCES += gbm-buffer-backend-protocol.c
 
 libgstwaylandsink_la_CFLAGS = \
 	$(GST_PLUGINS_BAD_CFLAGS) \
 	$(GST_PLUGINS_BASE_CFLAGS) \
 	$(GST_CFLAGS) \
-	$(WAYLAND_CFLAGS)
+	$(WAYLAND_EGL_CFLAGS)
+
 libgstwaylandsink_la_LIBADD = \
 	$(top_builddir)/gst-libs/gst/wayland/libgstwayland-$(GST_API_VERSION).la \
 	$(GST_PLUGINS_BASE_LIBS) \
 	-lgstvideo-$(GST_API_VERSION) \
+	-lEGL \
 	-lgstallocators-$(GST_API_VERSION) \
-	$(WAYLAND_LIBS)
+	$(WAYLAND_EGL_LIBS) \
+	$(top_builddir)/gst-libs/gst/ionbuf/libgstionbuf-$(GST_API_VERSION).la
 libgstwaylandsink_la_LDFLAGS = $(GST_PLUGIN_LDFLAGS)
 
 noinst_HEADERS = \
@@ -63,4 +74,9 @@ endef
 	$(AM_V_GEN)$(wayland_scanner) code < $< > $@
 
 %-client-protocol.h : $(WAYLAND_PROTOCOLS_DATADIR)/$$(call protostability,$$*)/$$(call protoname,$$*)/$$*.xml
+	$(AM_V_GEN)$(wayland_scanner) client-header < $< > $@
+%-protocol.c : %.xml
+	$(AM_V_GEN)$(wayland_scanner) code < $< > $@
+
+%-client-protocol.h : %.xml
 	$(AM_V_GEN)$(wayland_scanner) client-header < $< > $@

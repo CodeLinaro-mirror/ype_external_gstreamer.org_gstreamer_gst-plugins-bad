@@ -1996,7 +1996,9 @@ AG_GST_CHECK_FEATURE(GL, [gl elements], gl, [
 ])
 AM_CONDITIONAL(USE_GL, test "x$HAVE_GL" = "xyes")
 AM_CONDITIONAL(USE_OPENGL, test "x$GST_GL_HAVE_API_GL" = "x1")
-
+AC_SUBST(HAVE_GL)
+AC_SUBST(HAVE_EGL)
+AC_SUBST(HAVE_GLES2)
 dnl *** Vulkan ***
 translit(dnm, m, l) AM_CONDITIONAL(USE_VULKAN, true)
 AG_GST_CHECK_FEATURE(VULKAN, [Vulkan elements], vulkan, [
