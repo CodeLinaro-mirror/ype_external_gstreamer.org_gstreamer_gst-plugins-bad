@@ -202,11 +202,12 @@ gst_wl_window_new_internal (GstWlDisplay * display, GMutex * render_lock)
   window->area_surface_wrapper = wl_proxy_create_wrapper (window->area_surface);
   window->video_surface_wrapper =
       wl_proxy_create_wrapper (window->video_surface);
-
-  wl_proxy_set_queue ((struct wl_proxy *) window->area_surface_wrapper,
-      display->queue);
-  wl_proxy_set_queue ((struct wl_proxy *) window->video_surface_wrapper,
-      display->queue);
+  if (window->area_surface_wrapper)
+    wl_proxy_set_queue ((struct wl_proxy *) window->area_surface_wrapper,
+        display->queue);
+  if (window->video_surface_wrapper)
+    wl_proxy_set_queue ((struct wl_proxy *) window->video_surface_wrapper,
+        display->queue);
 
   /* embed video_surface in area_surface */
   window->video_subsurface =
@@ -318,12 +319,6 @@ gst_wl_window_new_toplevel (GstWlDisplay * display, const GstVideoInfo * info,
         "zwp_fullscreen_shell.");
     goto error;
   }
-
-  /* set the initial size to be the same as the reported video size */
-  width =
-      gst_util_uint64_scale_int_round (info->width, info->par_n, info->par_d);
-  gst_wl_window_set_render_rectangle (window, 0, 0, width, info->height);
-
   return window;
 
 error:
