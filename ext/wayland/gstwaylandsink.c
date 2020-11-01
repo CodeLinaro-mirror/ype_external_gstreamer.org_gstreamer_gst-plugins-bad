@@ -68,7 +68,8 @@ enum
 {
   PROP_0,
   PROP_DISPLAY,
-  PROP_FULLSCREEN
+  PROP_FULLSCREEN,
+  PROP_DISABLE_UBWC,
 };
 
 GST_DEBUG_CATEGORY (gstwayland_debug);
@@ -81,7 +82,7 @@ GST_DEBUG_CATEGORY (gstwayland_debug);
 #define WL_VIDEO_FORMATS \
     "{ BGRx, BGRA, RGBx, xBGR, xRGB, RGBA, ABGR, ARGB, RGB, BGR, " \
     "RGB16, BGR16, YUY2, YVYU, UYVY, AYUV, NV12, NV21, NV16, " \
-    "YUV9, YVU9, Y41B, I420, YV12, Y42B, v308 }"
+    "YUV9, YVU9, Y41B, I420, YV12, Y42B, v308, NV12_UBWC }"
 
 static GstStaticPadTemplate sink_template = GST_STATIC_PAD_TEMPLATE ("sink",
     GST_PAD_SINK,
@@ -232,6 +233,11 @@ gst_wayland_sink_class_init (GstWaylandSinkClass * klass)
       g_param_spec_boolean ("fullscreen", "Fullscreen",
           "Whether the surface should be made fullscreen ", FALSE,
           G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
+
+  g_object_class_install_property (gobject_class, PROP_DISABLE_UBWC,
+      g_param_spec_boolean ("disable-ubwc", "Disable UBWC",
+          "Disable UBWC in the video sink",
+          FALSE, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
 }
 
 static void
@@ -270,6 +276,11 @@ gst_wayland_sink_get_property (GObject * object,
       g_value_set_boolean (value, sink->fullscreen);
       GST_OBJECT_UNLOCK (sink);
       break;
+    case PROP_DISABLE_UBWC:
+      GST_OBJECT_LOCK (sink);
+      g_value_set_boolean (value, sink->disable_ubwc);
+      GST_OBJECT_UNLOCK (sink);
+      break;
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
       break;
@@ -291,6 +302,11 @@ gst_wayland_sink_set_property (GObject * object,
     case PROP_FULLSCREEN:
       GST_OBJECT_LOCK (sink);
       gst_wayland_sink_set_fullscreen (sink, g_value_get_boolean (value));
+      GST_OBJECT_UNLOCK (sink);
+      break;
+    case PROP_DISABLE_UBWC:
+      GST_OBJECT_LOCK (sink);
+      sink->disable_ubwc = g_value_get_boolean (value);
       GST_OBJECT_UNLOCK (sink);
       break;
     default:
@@ -540,6 +556,7 @@ gst_wayland_sink_get_caps (GstBaseSink * bsink, GstCaps * filter)
     GArray *formats;
     gint i;
     guint fmt;
+    gint ubwc_status = 1;//assume all SOC support ubwc, no need to call libgbm to query from HW
 
     g_value_init (&shm_list, GST_TYPE_LIST);
     g_value_init (&dmabuf_list, GST_TYPE_LIST);
@@ -553,6 +570,14 @@ gst_wayland_sink_get_caps (GstBaseSink * bsink, GstCaps * filter)
       gst_value_list_append_and_take_value (&shm_list, &value);
     }
 
+    // Add NV12_UBWC format string as display shm only declare supporting NV12
+    if (ubwc_status && !sink->disable_ubwc) {
+      g_value_init (&value, G_TYPE_STRING);
+      g_value_set_static_string (&value,
+              gst_video_format_to_string (GST_VIDEO_FORMAT_NV12_UBWC));
+      GST_INFO_OBJECT(sink, "Force append NV12_UBWC support declaration in shm support list!");
+      gst_value_list_append_and_take_value (&shm_list, &value);
+    }
     gst_structure_take_value (gst_caps_get_structure (caps, 0), "format",
         &shm_list);
 
