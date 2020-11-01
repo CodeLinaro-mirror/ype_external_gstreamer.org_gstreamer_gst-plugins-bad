@@ -362,6 +362,7 @@ gst_wayland_sink_set_display_from_context (GstWaylandSink * sink,
   }
 }
 
+static void
 gst_wayland_sink_setup_egl (GstWaylandSink * sink)
 {
   if (sink->display) {
