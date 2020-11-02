@@ -2426,9 +2426,10 @@ gst_h264_parse_prepare_key_unit (GstH264Parse * parse, GstEvent * event)
 
 static gboolean
 gst_h264_parse_handle_sps_pps_nals (GstH264Parse * h264parse,
-    GstBuffer * buffer, GstBaseParseFrame * frame)
+    GstBuffer ** pbuffer, GstBaseParseFrame * frame)
 {
   GstBuffer *codec_nal;
+  GstBuffer *buffer = *pbuffer;
   gint i;
   gboolean send_done = FALSE;
   GstClockTime timestamp = GST_BUFFER_TIMESTAMP (buffer);
@@ -2504,7 +2505,12 @@ gst_h264_parse_handle_sps_pps_nals (GstH264Parse * h264parse,
     /* should already be keyframe/IDR, but it may not have been,
      * so mark it as such to avoid being discarded by picky decoder */
     GST_BUFFER_FLAG_UNSET (new_buf, GST_BUFFER_FLAG_DELTA_UNIT);
-    gst_buffer_replace (&frame->out_buffer, new_buf);
+    if (buffer == frame->out_buffer) {
+      gst_buffer_replace (&frame->out_buffer, new_buf);
+      *pbuffer = frame->out_buffer;
+    } else {
+      gst_buffer_replace (&frame->out_buffer, new_buf);
+    }
     gst_buffer_unref (new_buf);
     /* some result checking seems to make some compilers happy */
     if (G_UNLIKELY (!ok)) {
@@ -2630,7 +2636,7 @@ gst_h264_parse_pre_push_frame (GstBaseParse * parse, GstBaseParseFrame * frame)
         new_ts = GST_CLOCK_TIME_IS_VALID (timestamp) ? timestamp :
             h264parse->last_report;
 
-        if (gst_h264_parse_handle_sps_pps_nals (h264parse, buffer, frame)) {
+        if (gst_h264_parse_handle_sps_pps_nals (h264parse, &buffer, frame)) {
           h264parse->last_report = new_ts;
         }
       }
@@ -2644,7 +2650,7 @@ gst_h264_parse_pre_push_frame (GstBaseParse * parse, GstBaseParseFrame * frame)
     if (h264parse->idr_pos >= 0) {
       GST_LOG_OBJECT (h264parse, "IDR nal at offset %d", h264parse->idr_pos);
 
-      gst_h264_parse_handle_sps_pps_nals (h264parse, buffer, frame);
+      gst_h264_parse_handle_sps_pps_nals (h264parse, &buffer, frame);
 
       /* we pushed whatever we had */
       h264parse->push_codec = FALSE;
