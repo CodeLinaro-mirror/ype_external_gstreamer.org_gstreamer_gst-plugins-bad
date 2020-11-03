@@ -80,6 +80,7 @@ struct _GstWaylandSink
   GstBuffer *last_buffer;
   gboolean buffer_table_has_old;
   struct timeval render_time;
+  int shm_support_nv12;
 };
 
 struct _GstWaylandSinkClass

@@ -246,6 +246,7 @@ gst_wayland_sink_init (GstWaylandSink * sink)
   g_mutex_init (&sink->display_lock);
   g_mutex_init (&sink->render_lock);
   memset (&sink->render_time, 0, sizeof(struct timeval));
+  sink->shm_support_nv12 = 0;
 }
 
 static void
@@ -568,7 +569,19 @@ gst_wayland_sink_get_caps (GstBaseSink * bsink, GstCaps * filter)
     for (i = 0; i < formats->len; i++) {
       g_value_init (&value, G_TYPE_STRING);
       fmt = g_array_index (formats, uint32_t, i);
+      if (fmt == WL_SHM_FORMAT_NV12) {
+        sink->shm_support_nv12 = 1;
+      }
       g_value_set_static_string (&value, gst_wl_shm_format_to_string (fmt));
+      gst_value_list_append_and_take_value (&shm_list, &value);
+    }
+
+    if (sink->shm_support_nv12 == 0) {
+      //force adding NV12 format string in waylandsink cap
+      g_value_init (&value, G_TYPE_STRING);
+      g_value_set_static_string (&value,
+              gst_video_format_to_string (GST_VIDEO_FORMAT_NV12));
+      GST_INFO_OBJECT(sink, "shm support list has no NV12, force to add it!");
       gst_value_list_append_and_take_value (&shm_list, &value);
     }
 
@@ -1047,7 +1060,7 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
   }
 
   ionBufFdMeta = gst_wayland_sink_read_ionbuffd(sink, buffer);
-  g_warn_if_fail(ionBufFdMeta && "Do not support non ion-like buffer any more!");
+  //g_warn_if_fail(ionBufFdMeta && "Do not support non ion-like buffer any more!");
   if (G_LIKELY(ionBufFdMeta)) {
     wlbuf_ops wlbufops;
     guint8* data_bak = NULL;
@@ -1140,6 +1153,12 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
     }
 
     goto render;	//latter code is original open source logic for open source community decoder, should skip them by "goto render"
+  }
+
+  if (sink->shm_support_nv12 == 0 && GST_VIDEO_INFO_FORMAT (&sink->video_info) == GST_VIDEO_FORMAT_NV12) {
+    //shm not support nv12, that nv12 is force added for ion meta mode,
+    //however, ion meta not enabled for this gstbuf, then, display probably fail
+    g_warn_if_fail(FALSE && "Frame is NV12 and not from HW, probably couldn't display as shm not support NV12!");
   }
 
   /* update video info from video meta */
