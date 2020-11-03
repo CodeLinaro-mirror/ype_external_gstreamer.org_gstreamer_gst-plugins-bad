@@ -784,30 +784,58 @@ gst_wayland_sink_create_wl_buffer(GstWaylandSink *sink, GstWlBuffer *self,
 {
   EGLImageKHR eglimg;
   struct wl_buffer *wlbuf;
-  EGLint attribs[] = {
-    EGL_WIDTH, 0,
-    EGL_HEIGHT, 0,
-    EGL_LINUX_DRM_FOURCC_EXT, DRM_FORMAT_NV12,
-    EGL_DMA_BUF_PLANE0_FD_EXT, 0,
-    EGL_DMA_BUF_PLANE0_OFFSET_EXT, 0,
-    EGL_DMA_BUF_PLANE1_FD_EXT, 0,
-    EGL_DMA_BUF_PLANE1_OFFSET_EXT, 0,
-    EGL_NONE};
-  int w = sink->video_info.width;
-  int h = sink->video_info.height;
+  EGLint attr[128] = {0}; //assume 128 is large enough
+  int w, h;
+  GstVideoFormat fmt;
+  w = sink->video_info.width;
+  h = sink->video_info.height;
+  fmt = GST_VIDEO_INFO_FORMAT(&sink->video_info);
 
-  attribs[1]  = w;
-  attribs[3]  = h;
-  attribs[7]  = ionBufFdMeta->fd;
-  attribs[9] = ionBufFdMeta->offset;
-  attribs[11] = ionBufFdMeta->fd;
-  /* MSM8996: Updated the offset with correct width allignment */
-  attribs[13] = ionBufFdMeta->offset + ((w + 127) & ~127) * ((h + 31) & ~31);//TODO: not use hardcode, should use video meta info (gst_buffer_get_video_meta()) to set UV planer's offset
+  if(fmt == GST_VIDEO_FORMAT_NV12 || fmt == GST_VIDEO_FORMAT_NV12_UBWC) {
+    EGLint attribs[] = {
+      EGL_WIDTH, 0,
+      EGL_HEIGHT, 0,
+      EGL_LINUX_DRM_FOURCC_EXT, DRM_FORMAT_NV12,
+      EGL_DMA_BUF_PLANE0_FD_EXT, 0,
+      EGL_DMA_BUF_PLANE0_OFFSET_EXT, 0,
+      EGL_DMA_BUF_PLANE1_FD_EXT, 0,
+      EGL_DMA_BUF_PLANE1_OFFSET_EXT, 0,
+      EGL_NONE};
+
+    attribs[1]  = w;
+    attribs[3]  = h;
+    attribs[7]  = ionBufFdMeta->fd;  //though only transferred pixel data fd, egl will use internal pixel_fd/meta_fd table to get meta data fd
+    attribs[9] = ionBufFdMeta->offset;
+    attribs[11] = ionBufFdMeta->fd;
+    /* MSM8996: Updated the offset with correct width allignment */
+    attribs[13] = ionBufFdMeta->offset + ((w + 127) & ~127) * ((h + 31) & ~31);//TODO: not use hardcode, should use video meta info (gst_buffer_get_video_meta()) to set UV planer's offset
+    memcpy(attr, attribs, sizeof(attribs));
+  }else{
+    EGLint attribs[] = {
+      EGL_WIDTH, 0,
+      EGL_HEIGHT, 0,
+      EGL_LINUX_DRM_FOURCC_EXT, DRM_FORMAT_ABGR8888,
+      EGL_DMA_BUF_PLANE0_FD_EXT, 0,
+      EGL_DMA_BUF_PLANE0_OFFSET_EXT, 0,
+      EGL_DMA_BUF_PLANE0_PITCH_EXT, 0,
+      EGL_NONE};
+
+    g_warn_if_fail( (fmt==GST_VIDEO_FORMAT_RGBA||fmt==GST_VIDEO_FORMAT_RGBx) && "fmt isn't GST RGBA/RGBx, display probably has issue!" );
+
+    attribs[1]  = w;
+    attribs[3]  = h;
+    attribs[7]  = ionBufFdMeta->fd;
+    attribs[11] = ((w*4)+127)&(~127);//TODO: not use hardcode, should use video meta info (gst_buffer_get_video_meta()) to set RGBx plane's stride
+    //!!! Current VPU/qvconv's stride is calcuated as align128(w*4), however, egl calculate stride as 4*align64(w).
+    //!!! Then, if w isn't 64 aligned, display mess
+    g_warn_if_fail( 0==(w&63) && "rgbx frame's width isn't 64 aligned, display probably mess!");
+    memcpy(attr, attribs, sizeof(attribs));
+  }
 
   GST_DEBUG_OBJECT(sink, "create wl buffer from elg :%p fd %d size  %d, w h %d %d",
     sink->egldpy,ionBufFdMeta->fd,ionBufFdMeta->size,w ,h);
 
-  eglimg = sink->eglCreateImage(sink->egldpy, EGL_NO_CONTEXT, EGL_LINUX_DMA_BUF_EXT, NULL, attribs);
+  eglimg = sink->eglCreateImage(sink->egldpy, EGL_NO_CONTEXT, EGL_LINUX_DMA_BUF_EXT, NULL, attr);
   if (eglimg == EGL_NO_IMAGE_KHR) {
     GST_WARNING_OBJECT(sink, "failed to create EGLImage");
     if (self)
