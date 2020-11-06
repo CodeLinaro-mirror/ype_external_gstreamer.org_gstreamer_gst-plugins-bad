@@ -680,7 +680,10 @@ gst_wayland_sink_set_caps (GstBaseSink * bsink, GstCaps * caps)
     if (!gst_wl_display_check_format_for_dmabuf (sink->display, format))
       goto unsupported_format;
   } else if (!gst_wl_display_check_format_for_shm (sink->display, format)) {
-    goto unsupported_format;
+    if (sink->shm_support_nv12 == 0 && (format==GST_VIDEO_FORMAT_NV12||format==GST_VIDEO_FORMAT_NV12_UBWC)) {
+      GST_INFO_OBJECT (sink, "SHM declare not support NV12/UBWC, ignore that declaration, still allow fmt %d", format);
+    }else
+      goto unsupported_format;
   }
 
   sink->use_dmabuf = use_dmabuf;
