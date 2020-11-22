@@ -175,7 +175,7 @@ static GstIonBufFdMeta  *gst_wayland_sink_read_ionbuffd (GstWaylandSink *sink, G
 
   GstIonBufFdMeta *meta = gst_buffer_get_ionfd_meta(buf);
   if (!meta) {
-    GST_ERROR_OBJECT(sink, "Unable to read ionBufFd from buffer %p.", buf);
+    GST_INFO_OBJECT(sink, "Unable to read ionBufFd from buffer %p.", buf);
     return NULL;
   }
  #ifdef USE_GBM
