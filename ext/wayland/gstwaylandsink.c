@@ -994,7 +994,7 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
   GstMemory *memory = NULL;
   struct wl_buffer *wbuf = NULL;
   GstWlBuffer *gstwlbuf = NULL;
-  gint64 key;
+  gint64 key = 0;
   GstFlowReturn ret = GST_FLOW_OK;
 
   GstIonBufFdMeta *ionBufFdMeta = NULL;
