@@ -605,6 +605,15 @@ gst_wayland_sink_get_caps (GstBaseSink * bsink, GstCaps * filter)
       gst_value_list_append_and_take_value (&dmabuf_list, &value);
     }
 
+    // Add NV12_UBWC format string
+    if (ubwc_status && !sink->disable_ubwc) {
+      g_value_init (&value, G_TYPE_STRING);
+      g_value_set_static_string (&value,
+          gst_video_format_to_string (GST_VIDEO_FORMAT_NV12_UBWC));
+      GST_INFO_OBJECT(sink, "Force append NV12_UBWC support declaration in dma buffer support list!");
+      gst_value_list_append_and_take_value (&dmabuf_list, &value);
+    }
+
     gst_structure_take_value (gst_caps_get_structure (caps, 1), "format",
         &dmabuf_list);
 
@@ -1014,7 +1023,18 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
     if (memory)
       gst_memory_unref (memory);
 
-    g_warn_if_fail(data_bak && "Only support gbm/ion buf with valid memory and data addr!");
+    /* Difference bwteen omx and codec2 decoder as upstream component:
+     *
+     * 1.data_bak can be null if upstream is codec2 decoder. In this case upstream can
+     * pass gstbuffer without virtual address. The memory is used here to generate a
+     * unique key for each buffer for storing each pair of gst/wl buffers, which is not
+     * needed for codec2 case.
+     *
+     * 2.Output of codec2 decoder will be reallocated for each frame, we need to create
+     * new wlbuffer accordingly. And the key for each wlbuffer is set to zero by default.
+     * So when we instert a new wlbuffer into the hash table, the previous wlbuffer with
+     * same key(zero) will be released.
+     * */
     if (data_bak) {
       int need_remove_cnt = 1;
       key = (gint64)data_bak;
