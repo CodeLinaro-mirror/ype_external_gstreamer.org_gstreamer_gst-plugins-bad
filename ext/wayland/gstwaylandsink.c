@@ -177,6 +177,7 @@ gst_wayland_pool_init (GstWaylandPool * pool)
 #define DATASZ_OF_QVMETA(vmeta)	(unsigned int)((vmeta)->offset[3])
 #define FD_OF_QVMETA(vmeta)		(int)((vmeta)->stride[2])
 #define METAFD_OF_QVMETA(vmeta)	(int)((vmeta)->stride[3])
+#define KEY_CYCLE 3
 
 static GstVideoMeta* gst_wayland_sink_read_QVMeta(GstWaylandSink *sink, GstBuffer * buf) {
   GstVideoMeta* meta = gst_buffer_get_video_meta(buf);
@@ -616,6 +617,15 @@ gst_wayland_sink_get_caps (GstBaseSink * bsink, GstCaps * filter)
       }
     }
 
+    // Add NV12_UBWC format string
+    if (ubwc_status && !sink->disable_ubwc) {
+      g_value_init (&value, G_TYPE_STRING);
+      g_value_set_static_string (&value,
+          gst_video_format_to_string (GST_VIDEO_FORMAT_NV12_UBWC));
+      GST_INFO_OBJECT(sink, "Force append NV12_UBWC support declaration in dma buffer support list!");
+      gst_value_list_append_and_take_value (&dmabuf_list, &value);
+    }
+
     gst_structure_take_value (gst_caps_get_structure (caps, 1), "format",
         &dmabuf_list);
 
@@ -937,13 +947,13 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
   GstMemory *memory = NULL;
   struct wl_buffer *wbuf = NULL;
   GstWlBuffer *gstwlbuf = NULL;
-  gint64 key = 0;
+  static gint64 key = 0;
   GstFlowReturn ret = GST_FLOW_OK;
   GstVideoMeta* QVMeta = NULL;
 
   g_mutex_lock (&sink->render_lock);
 
-  GST_LOG_OBJECT (sink, "render buffer %p", buffer);
+  GST_LOG_OBJECT (sink, "render buffer %p key:%ld", buffer, key);
 
   if (G_UNLIKELY (!sink->window)) {
     /* ask for window handle. Unlock render_lock while doing that because
@@ -1025,7 +1035,18 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
     if (memory)
       gst_memory_unref (memory);
 
-    g_warn_if_fail(data_bak && "Only support gbm/ion buf with valid memory and data addr!");
+    /* Difference bwteen omx and codec2 decoder as upstream component:
+     *
+     * 1.data_bak can be null if upstream is codec2 decoder. In this case upstream can
+     * pass gstbuffer without virtual address. The memory is used here to generate a
+     * unique key for each buffer for storing each pair of gst/wl buffers, which is not
+     * needed for codec2 case.
+     *
+     * 2.Output of codec2 decoder will be reallocated for each frame, we need to create
+     * new wlbuffer accordingly. And the key for each wlbuffer is set to zero by default.
+     * So when we instert a new wlbuffer into the hash table, the previous wlbuffer with
+     * same key(zero) will be released.
+     * */
     if (data_bak) {
       int need_remove_cnt = 1;
       key = (gint64)data_bak;
@@ -1040,6 +1061,12 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
       if (need_remove_cnt > 0 && sink->buffer_table_has_old) {
         sink->buffer_table_has_old = (0 == g_hash_table_foreach_remove(sink->buffer_table, _remove_old_n, &need_remove_cnt)) ? FALSE : TRUE;
       }
+    } else {
+      /* Add a key circle to make wayland buffer release later.
+       * When the same key is inserted into the hash table,
+       * related wayland buffer will be released.
+       */
+      key = (key + 1) % KEY_CYCLE;
     }
 
     /* it would be better to just initiate ops once at global resource
