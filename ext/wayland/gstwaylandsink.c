@@ -74,7 +74,7 @@ enum
 
 GST_DEBUG_CATEGORY (gstwayland_debug);
 #define GST_CAT_DEFAULT gstwayland_debug
-#include <gst/ionbuf/gstionbuf_meta.h>
+
 
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
@@ -171,19 +171,20 @@ static void
 gst_wayland_pool_init (GstWaylandPool * pool)
 {
 }
-static GstIonBufFdMeta  *gst_wayland_sink_read_ionbuffd (GstWaylandSink *sink, GstBuffer * buf) {
 
-  GstIonBufFdMeta *meta = gst_buffer_get_ionfd_meta(buf);
-  if (!meta) {
-    GST_INFO_OBJECT(sink, "Unable to read ionBufFd from buffer %p.", buf);
-    return NULL;
+#define SIG_OF_QVMETA(vmeta)	(unsigned int)((vmeta)->offset[2])
+#define DATASZ_OF_QVMETA(vmeta)	(unsigned int)((vmeta)->offset[3])
+#define FD_OF_QVMETA(vmeta)		(int)((vmeta)->stride[2])
+#define METAFD_OF_QVMETA(vmeta)	(int)((vmeta)->stride[3])
+
+static GstVideoMeta* gst_wayland_sink_read_QVMeta(GstWaylandSink *sink, GstBuffer * buf) {
+  GstVideoMeta* meta = gst_buffer_get_video_meta(buf);
+  if (meta && meta->n_planes <= 2 && SIG_OF_QVMETA(meta) == GST_MAKE_FOURCC('Q','a','U','T')) {//GST_MAKE_FOURCC('Q','a','U','T') is a signature
+    GST_INFO_OBJECT(sink, "found QVMeta signature, fd %d, meta fd %d, size %d", FD_OF_QVMETA(meta), METAFD_OF_QVMETA(meta), DATASZ_OF_QVMETA(meta));
+    return meta;
   }
- #ifdef USE_GBM
-    GST_INFO("read ion buff meta: fd %d, offset %u, size %u, ubwc %d, meta_fd %d, width %u, height %u, format %d", meta->fd, meta->offset, meta->size, meta->ubwc, meta->meta_fd, meta->width, meta->height, meta->format);
-#else
-    GST_INFO("read ion buff meta: fd %d, offset %u, size %u, ubwc %d", meta->fd, meta->offset, meta->size, meta->ubwc);
-#endif
-  return meta;
+  GST_INFO_OBJECT(sink, "Unable to read QVMeta from buffer %p.", buf);
+  return NULL;
 }
 
 static void
@@ -805,7 +806,7 @@ on_window_closed (GstWlWindow * window, gpointer user_data)
 
 static void
 gst_wayland_sink_create_wl_buffer(GstWaylandSink *sink, GstWlBuffer *self,
-  GstIonBufFdMeta *ionBufFdMeta)
+  GstVideoMeta *QVMeta)
 {
   EGLImageKHR eglimg;
   struct wl_buffer *wlbuf;
@@ -829,11 +830,10 @@ gst_wayland_sink_create_wl_buffer(GstWaylandSink *sink, GstWlBuffer *self,
 
     attribs[1]  = w;
     attribs[3]  = h;
-    attribs[7]  = ionBufFdMeta->fd;  //though only transferred pixel data fd, egl will use internal pixel_fd/meta_fd table to get meta data fd
-    attribs[9] = ionBufFdMeta->offset;
-    attribs[11] = ionBufFdMeta->fd;
-    /* MSM8996: Updated the offset with correct width allignment */
-    attribs[13] = ionBufFdMeta->offset + ((w + 127) & ~127) * ((h + 31) & ~31);//TODO: not use hardcode, should use video meta info (gst_buffer_get_video_meta()) to set UV planer's offset
+    attribs[7]  = FD_OF_QVMETA(QVMeta);  //though only transferred pixel data fd, egl will use internal pixel_fd/meta_fd table to get meta data fd
+    attribs[9] = 0;
+    attribs[11] = FD_OF_QVMETA(QVMeta);
+    attribs[13] = QVMeta->offset[1];
     memcpy(attr, attribs, sizeof(attribs));
   }else{
     EGLint attribs[] = {
@@ -845,20 +845,20 @@ gst_wayland_sink_create_wl_buffer(GstWaylandSink *sink, GstWlBuffer *self,
       EGL_DMA_BUF_PLANE0_PITCH_EXT, 0,
       EGL_NONE};
 
-    g_warn_if_fail( (fmt==GST_VIDEO_FORMAT_RGBA||fmt==GST_VIDEO_FORMAT_RGBx) && "fmt isn't GST RGBA/RGBx, display probably has issue!" );
+    g_warn_if_fail( (fmt==GST_VIDEO_FORMAT_RGBA||fmt==GST_VIDEO_FORMAT_RGBA_UBWC||fmt==GST_VIDEO_FORMAT_RGBx) && "fmt isn't GST RGBA/RGBA_UBWC/RGBx, display probably has issue!" );
 
     attribs[1]  = w;
     attribs[3]  = h;
-    attribs[7]  = ionBufFdMeta->fd;
-    attribs[11] = ((w*4)+127)&(~127);//TODO: not use hardcode, should use video meta info (gst_buffer_get_video_meta()) to set RGBx plane's stride
+    attribs[7]  = FD_OF_QVMETA(QVMeta);
+    attribs[11] = QVMeta->stride[0];
     //!!! Current VPU/qvconv's stride is calcuated as align128(w*4), however, egl calculate stride as 4*align64(w).
     //!!! Then, if w isn't 64 aligned, display mess
     g_warn_if_fail( 0==(w&63) && "rgbx frame's width isn't 64 aligned, display probably mess!");
     memcpy(attr, attribs, sizeof(attribs));
   }
 
-  GST_DEBUG_OBJECT(sink, "create wl buffer from elg :%p fd %d size  %d, w h %d %d",
-    sink->egldpy,ionBufFdMeta->fd,ionBufFdMeta->size,w ,h);
+  GST_DEBUG_OBJECT(sink, "create wl buffer from elg :%p fd %d size %d, w h %d %d",
+    sink->egldpy,FD_OF_QVMETA(QVMeta),DATASZ_OF_QVMETA(QVMeta),w,h);
 
   eglimg = sink->eglCreateImage(sink->egldpy, EGL_NO_CONTEXT, EGL_LINUX_DMA_BUF_EXT, NULL, attr);
   if (eglimg == EGL_NO_IMAGE_KHR) {
@@ -913,36 +913,31 @@ static const struct gbm_buffer_params_listener gbmbuf_params_listener = {
 };
 
 static void
-gst_wayland_sink_create_wl_buffer_gbm (GstWaylandSink *sink,GstWlBuffer * self, GstIonBufFdMeta *ionBufFdMeta)
+gst_wayland_sink_create_wl_buffer_gbm (GstWaylandSink *sink,GstWlBuffer * self, GstVideoMeta *QVMeta)
 {
-#ifdef USE_GBM
-        char * depth_flag;
-        int i=0;
-        if (sink->display->gbmbuf_backend) {
-           struct gbm_buffer_params *params = gbm_buffer_backend_create_params(sink->display->gbmbuf_backend);
-           gbm_buffer_params_add_listener(params, &gbmbuf_params_listener, self);
+  char * depth_flag;
+  int i=0;
+  if (sink->display->gbmbuf_backend) {
+    struct gbm_buffer_params *params = gbm_buffer_backend_create_params(sink->display->gbmbuf_backend);
+    gbm_buffer_params_add_listener(params, &gbmbuf_params_listener, self);
 
-           GST_DEBUG_OBJECT(self, "Fd : %d, Meta Fd : %d",ionBufFdMeta->fd, ionBufFdMeta->meta_fd);
-           guint32 format = gst_video_format_to_fourcc (sink->video_info.finfo->format);
-           GST_DEBUG_OBJECT(self, "width: %d, height : %d",sink->video_info.width, sink->video_info.height);
-           gbm_buffer_params_create(params, ionBufFdMeta->fd, ionBufFdMeta->meta_fd,
-                sink->video_info.width, sink->video_info.height,format,GBM_BUFFER_PARAMS_FLAGS_Y_INVERT);
-           GST_DEBUG_OBJECT(self, "waiting for callback from gbm_buffer_params_create()");
-        }
-        wl_display_roundtrip (sink->display->display);
+    GST_DEBUG_OBJECT(self, "Fd : %d, Meta Fd : %d", FD_OF_QVMETA(QVMeta), METAFD_OF_QVMETA(QVMeta));
+    guint32 format = gst_video_format_to_fourcc (sink->video_info.finfo->format);
+    GST_DEBUG_OBJECT(self, "width: %d, height : %d",sink->video_info.width, sink->video_info.height);
+    gbm_buffer_params_create(params, FD_OF_QVMETA(QVMeta), METAFD_OF_QVMETA(QVMeta), sink->video_info.width, sink->video_info.height, format, GBM_BUFFER_PARAMS_FLAGS_Y_INVERT);
+    GST_DEBUG_OBJECT(self, "waiting for callback from gbm_buffer_params_create()");
+  }
+  wl_display_roundtrip (sink->display->display);
 
-        while((self->wlbuffer == NULL) && i < 6) {
-           usleep(5000);
-           i++;
-        }
+  while((self->wlbuffer == NULL) && i < 6) {
+    usleep(5000);
+    i++;
+  }
 
-        if (self->wlbuffer == NULL)
-          GST_WARNING_OBJECT(self, "time out while waiting for wlbuffer being created for gbm backend ");
-        return;
-#else
-    self->wlbuffer = NULL;
-    GST_ERROR_OBJECT (sink, "gbm fundamental model is missed");
-#endif
+  if (self->wlbuffer == NULL)
+    GST_WARNING_OBJECT(self, "time out while waiting for wlbuffer being created for gbm backend ");
+
+  return;
 }
 
 static void
@@ -954,7 +949,7 @@ destroy_gstwl_buffer(gpointer data)
 
 typedef struct _wlbuf_ops {
   void (*create) (GstWaylandSink *sink, GstWlBuffer * self,
-    GstIonBufFdMeta *ionBufFdMeta);
+    GstVideoMeta *QVMeta);
   void (*add) (GstBuffer * gstbuffer, GstWlDisplay * display,
     GstWlBuffer * self);
   void (*set) (GstWlBuffer *self, GstBuffer * gstbuffer);
@@ -1005,8 +1000,8 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
   GstWlBuffer *gstwlbuf = NULL;
   gint64 key = 0;
   GstFlowReturn ret = GST_FLOW_OK;
+  GstVideoMeta* QVMeta = NULL;
 
-  GstIonBufFdMeta *ionBufFdMeta = NULL;
   g_mutex_lock (&sink->render_lock);
 
   GST_LOG_OBJECT (sink, "render buffer %p", buffer);
@@ -1071,9 +1066,8 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
     goto render;
   }
 
-  ionBufFdMeta = gst_wayland_sink_read_ionbuffd(sink, buffer);
-  //g_warn_if_fail(ionBufFdMeta && "Do not support non ion-like buffer any more!");
-  if (G_LIKELY(ionBufFdMeta)) {
+  QVMeta = gst_wayland_sink_read_QVMeta(sink, buffer);
+  if (G_LIKELY(QVMeta)) {
     wlbuf_ops wlbufops;
     guint8* data_bak = NULL;
 
@@ -1138,7 +1132,7 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
       *bufkey = key;
       gstwlbuf->old_config = FALSE;
 
-      wlbufops.create (sink, gstwlbuf, ionBufFdMeta);
+      wlbufops.create (sink, gstwlbuf, QVMeta);
       GST_LOG_OBJECT(sink, "Created new wl buf %p. Usually, needn't create new wl buf for each frame showing", gstwlbuf->wlbuffer);
 
       if (gstwlbuf->wlbuffer) {
@@ -1170,7 +1164,7 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
     if (gstwlbuf) {
       to_render = buffer;
     } else {
-      GST_ERROR_OBJECT (sink, "could not create/get wl_buffer for ion fd meta case!");
+      GST_ERROR_OBJECT (sink, "could not create/get wl_buffer for fd meta case!");
       ret = GST_FLOW_ERROR;
       goto done;
     }
@@ -1179,8 +1173,8 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
   }
 
   if (sink->shm_support_nv12 == 0 && GST_VIDEO_INFO_FORMAT (&sink->video_info) == GST_VIDEO_FORMAT_NV12) {
-    //shm not support nv12, that nv12 is force added for ion meta mode,
-    //however, ion meta not enabled for this gstbuf, then, display probably fail
+    //shm not support nv12, that nv12 is force added for fd meta mode,
+    //however, QVMeta not enabled for this gstbuf, then, display probably fail
     g_warn_if_fail(FALSE && "Frame is NV12 and not from HW, probably couldn't display as shm not support NV12!");
   }
 

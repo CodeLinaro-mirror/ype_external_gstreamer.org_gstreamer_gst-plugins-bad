@@ -45,8 +45,8 @@ libgstwaylandsink_la_LIBADD = \
 	-lgstvideo-$(GST_API_VERSION) \
 	-lEGL \
 	-lgstallocators-$(GST_API_VERSION) \
-	$(WAYLAND_EGL_LIBS) \
-	$(top_builddir)/gst-libs/gst/ionbuf/libgstionbuf-$(GST_API_VERSION).la
+	$(WAYLAND_EGL_LIBS)
+
 libgstwaylandsink_la_LDFLAGS = $(GST_PLUGIN_LDFLAGS)
 
 noinst_HEADERS = \
