@@ -168,7 +168,8 @@ gst_wl_window_finalize (GObject * gobject)
   GstWlWindow *self = GST_WL_WINDOW (gobject);
 
  if (self->display->ivi_application) {
-    ivi_surface_destroy(self->ivi_surface);
+    if (self->ivi_surface)
+      ivi_surface_destroy(self->ivi_surface);
     ivi_application_destroy(self->display->ivi_application);
   }
 
