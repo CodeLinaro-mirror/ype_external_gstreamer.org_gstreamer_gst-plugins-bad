@@ -74,7 +74,7 @@ enum
 
 GST_DEBUG_CATEGORY (gstwayland_debug);
 #define GST_CAT_DEFAULT gstwayland_debug
-
+static G_DEFINE_QUARK (dup_out_buffer, gst_dup_buffer_qdata);
 
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
@@ -1043,10 +1043,14 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
         gst_wl_window_set_render_rectangle (sink->window,
             render_rectangle->x, render_rectangle->y, render_rectangle->w, render_rectangle->h);
   }
-  /* drop buffers until we get a frame callback */
+  /* drop buffers until we get a frame callback, unless it's duplicated buffer */
   if (sink->redraw_pending) {
-    GST_LOG_OBJECT (sink, "buffer %p dropped (redraw pending)", buffer);
-    goto done;
+    if (!gst_mini_object_get_qdata (GST_MINI_OBJECT_CAST (buffer), gst_dup_buffer_qdata_quark())) {
+      GST_LOG_OBJECT (sink, "buffer %p dropped (redraw pending)", buffer);
+      goto done;
+    } else {
+      GST_LOG_OBJECT (sink, "don't drop duplicated buffer");
+    }
   }
 
   /* make sure that the application has called set_render_rectangle() */
