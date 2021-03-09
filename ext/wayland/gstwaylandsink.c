@@ -176,6 +176,7 @@ gst_wayland_pool_init (GstWaylandPool * pool)
 #define DATASZ_OF_QVMETA(vmeta)	(unsigned int)((vmeta)->offset[3])
 #define FD_OF_QVMETA(vmeta)		(int)((vmeta)->stride[2])
 #define METAFD_OF_QVMETA(vmeta)	(int)((vmeta)->stride[3])
+#define KEY_CYCLE 3
 
 static GstVideoMeta* gst_wayland_sink_read_QVMeta(GstWaylandSink *sink, GstBuffer * buf) {
   GstVideoMeta* meta = gst_buffer_get_video_meta(buf);
@@ -935,13 +936,13 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
   GstMemory *memory = NULL;
   struct wl_buffer *wbuf = NULL;
   GstWlBuffer *gstwlbuf = NULL;
-  gint64 key = 0;
+  static gint64 key = 0;
   GstFlowReturn ret = GST_FLOW_OK;
   GstVideoMeta* QVMeta = NULL;
 
   g_mutex_lock (&sink->render_lock);
 
-  GST_LOG_OBJECT (sink, "render buffer %p", buffer);
+  GST_LOG_OBJECT (sink, "render buffer %p key:%ld", buffer, key);
 
   if (G_UNLIKELY (!sink->window)) {
     /* ask for window handle. Unlock render_lock while doing that because
@@ -1049,6 +1050,12 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
       if (need_remove_cnt > 0 && sink->buffer_table_has_old) {
         sink->buffer_table_has_old = (0 == g_hash_table_foreach_remove(sink->buffer_table, _remove_old_n, &need_remove_cnt)) ? FALSE : TRUE;
       }
+    } else {
+      /* Add a key circle to make wayland buffer release later.
+       * When the same key is inserted into the hash table,
+       * related wayland buffer will be released.
+       */
+      key = (key + 1) % KEY_CYCLE;
     }
 
     /* it would be better to just initiate ops once at global resource
