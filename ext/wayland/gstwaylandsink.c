@@ -982,7 +982,7 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
             render_rectangle->x, render_rectangle->y, render_rectangle->w, render_rectangle->h);
   }
   /* drop buffers until we get a frame callback */
-  if (sink->redraw_pending) {
+  if (sink->redraw_pending && ! GST_BUFFER_FLAG_IS_SET (buffer, GST_BUFFER_FLAG_NON_DROPPABLE)) {
     GST_LOG_OBJECT (sink, "buffer %p dropped (redraw pending)", buffer);
     goto done;
   }
@@ -1004,8 +1004,10 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
     goto render;
   }
 
+  gboolean is_support_dmabuf = sink->shm_support_nv12 == 1 && gst_buffer_n_memory (buffer) && gst_is_dmabuf_memory (gst_buffer_peek_memory (buffer, 0));
+  GST_LOG_OBJECT (sink, "is_support_dmabuf %d, shm_support_nv12 %d", is_support_dmabuf?1:0, sink->shm_support_nv12);
   QVMeta = gst_wayland_sink_read_QVMeta(sink, buffer);
-  if (G_LIKELY(QVMeta)) {
+  if (G_LIKELY(QVMeta) && ! is_support_dmabuf) {
     wlbuf_ops wlbufops;
     guint8* data_bak = NULL;
 
