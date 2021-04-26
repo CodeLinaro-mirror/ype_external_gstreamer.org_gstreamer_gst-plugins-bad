@@ -28,6 +28,7 @@
 #include "viewporter-client-protocol.h"
 #include "linux-dmabuf-unstable-v1-client-protocol.h"
 #include "fullscreen-shell-unstable-v1-client-protocol.h"
+#include "gbm-buffer-backend-client-protocol.h"
 
 G_BEGIN_DECLS
 
@@ -60,6 +61,7 @@ struct _GstWlDisplay
   struct wl_shm *shm;
   struct wp_viewporter *viewporter;
   struct zwp_linux_dmabuf_v1 *dmabuf;
+  struct gbm_buffer_backend *gbmbuf_backend;
   GArray *shm_formats;
   GArray *dmabuf_formats;
 

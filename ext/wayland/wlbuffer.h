@@ -60,6 +60,10 @@ void gst_buffer_add_eglwl_buffer (GstBuffer * gstbuffer,
     GstWlDisplay * display, GstWlBuffer * self);
 void gst_buffer_set_eglwl_buffer (GstWlBuffer *self,
     GstBuffer * gstbuffer);
+void gst_buffer_add_gbm_wl_buffer (GstBuffer * gstbuffer,
+    GstWlDisplay * display, GstWlBuffer * self);
+void gst_buffer_set_gbm_wl_buffer (GstWlBuffer *self,
+    GstBuffer * gstbuffer);
 GstWlBuffer * gst_buffer_add_wl_buffer (GstBuffer * gstbuffer,
     struct wl_buffer * wlbuffer, GstWlDisplay * display);
 GstWlBuffer * gst_buffer_get_wl_buffer (GstBuffer * gstbuffer);

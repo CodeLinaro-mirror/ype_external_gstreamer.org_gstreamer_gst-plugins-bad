@@ -869,6 +869,55 @@ static const struct wl_callback_listener sync_listener = {
 };
 
 static void
+gbmbuf_create_succeeded(void *data, struct gbm_buffer_params *params, struct wl_buffer *new_buffer)
+{
+  GstWlBuffer * self = data;
+  self->wlbuffer = new_buffer;
+  GST_LOG(" gbmbuf_create_succeeded wl_buffer : %p",self->wlbuffer);
+  gbm_buffer_params_destroy(params);
+}
+
+static void
+gbmbuf_create_failed(void *data, struct gbm_buffer_params *params)
+{
+  GstWlBuffer * self = data;
+  gbm_buffer_params_destroy(params);
+}
+
+static const struct gbm_buffer_params_listener gbmbuf_params_listener = {
+  gbmbuf_create_succeeded,
+  gbmbuf_create_failed
+};
+
+static void
+gst_wayland_sink_create_wl_buffer_gbm (GstWaylandSink *sink,GstWlBuffer * self, GstVideoMeta *QVMeta)
+{
+  char * depth_flag;
+  int i=0;
+  if (sink->display->gbmbuf_backend) {
+    struct gbm_buffer_params *params = gbm_buffer_backend_create_params(sink->display->gbmbuf_backend);
+    gbm_buffer_params_add_listener(params, &gbmbuf_params_listener, self);
+
+    GST_DEBUG_OBJECT(self, "Fd : %d, Meta Fd : %d", FD_OF_QVMETA(QVMeta), METAFD_OF_QVMETA(QVMeta));
+    guint32 format = gst_video_format_to_fourcc (sink->video_info.finfo->format);
+    GST_DEBUG_OBJECT(self, "width: %d, height : %d",sink->video_info.width, sink->video_info.height);
+    gbm_buffer_params_create(params, FD_OF_QVMETA(QVMeta), METAFD_OF_QVMETA(QVMeta), sink->video_info.width, sink->video_info.height, format, GBM_BUFFER_PARAMS_FLAGS_Y_INVERT);
+    GST_DEBUG_OBJECT(self, "waiting for callback from gbm_buffer_params_create()");
+  }
+  wl_display_roundtrip (sink->display->display);
+
+  while((self->wlbuffer == NULL) && i < 6) {
+    usleep(5000);
+    i++;
+  }
+
+  if (self->wlbuffer == NULL)
+    GST_WARNING_OBJECT(self, "time out while waiting for wlbuffer being created for gbm backend ");
+
+  return;
+}
+
+static void
 destroy_gstwl_buffer(gpointer data)
 {
   GstWlBuffer *gstwlbuf = (GstWlBuffer *)data;
@@ -1033,10 +1082,15 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
 
     /* it would be better to just initiate ops once at global resource
      * registry and move related parts to wlbuffer module */
-    wlbufops.create = gst_wayland_sink_create_wl_buffer;
-    wlbufops.add = gst_buffer_add_eglwl_buffer;
-    wlbufops.set = gst_buffer_set_eglwl_buffer;
-
+    if (sink->display->gbmbuf_backend) {
+      wlbufops.create = gst_wayland_sink_create_wl_buffer_gbm;
+      wlbufops.add = gst_buffer_add_gbm_wl_buffer;
+      wlbufops.set = gst_buffer_set_gbm_wl_buffer;
+    } else {
+      wlbufops.create = gst_wayland_sink_create_wl_buffer;
+      wlbufops.add = gst_buffer_add_eglwl_buffer;
+      wlbufops.set = gst_buffer_set_eglwl_buffer;
+    }
     if (!gstwlbuf) {
       /* create a new wl_buffer */
       gint64 *bufkey = g_malloc(sizeof(*bufkey));
@@ -1055,8 +1109,14 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
         g_hash_table_insert (sink->buffer_table, bufkey, gstwlbuf);
       } else {
         g_object_unref (gstwlbuf);
-        /* to do :*/
-        goto no_wl_buffer;
+        if (sink->display->gbmbuf_backend) {
+          GST_WARNING_OBJECT(sink, "we can not get the wl buffer in time with gbm backend protocol, skip gstbuf %p", buffer);
+          g_warn_if_fail(FALSE && "can not create wl buffer in time with gbm backend protocol, skip gstbuf");
+          goto done;
+        } else {
+          /* to do :*/
+          goto no_wl_buffer;
+        }
       }
     } else {
       if (gstwlbuf->used_by_compositor == TRUE) {

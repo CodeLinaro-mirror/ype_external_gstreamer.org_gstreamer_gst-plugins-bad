@@ -22,6 +22,7 @@ if use_wayland
         ['/unstable/fullscreen-shell/fullscreen-shell-unstable-v1.xml',
          'fullscreen-shell-unstable-v1-protocol.c', 'fullscreen-shell-unstable-v1-client-protocol.h'],
         ['/stable/xdg-shell/xdg-shell.xml', 'xdg-shell-protocol.c', 'xdg-shell-client-protocol.h'],
+        ['/../weston/gbm-buffer-backend.xml', 'gbm-buffer-backend-protocol.c', 'gbm-buffer-backend-client-protocol.h'],
     ]
     protocols_files = []
 
