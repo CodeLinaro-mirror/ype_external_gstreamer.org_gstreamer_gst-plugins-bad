@@ -234,6 +234,8 @@ registry_handle_global (void *data, struct wl_registry *registry,
     self->dmabuf =
         wl_registry_bind (registry, id, &zwp_linux_dmabuf_v1_interface, 1);
     zwp_linux_dmabuf_v1_add_listener (self->dmabuf, &dmabuf_listener, self);
+  } else if (g_strcmp0 (interface, "ivi_application") == 0) {
+    self->ivi_application = wl_registry_bind(registry, id, &ivi_application_interface, 1);
   } else if (g_strcmp0 (interface, "gbm_buffer_backend") == 0) {
     GST_LOG("GBM BUF BACKEND Interface registry");
     /*Adding gbm_buffer_backend here*/
@@ -360,13 +362,13 @@ gst_wl_display_new_existing (struct wl_display * display,
     g_warning ("Could not bind to zwp_linux_dmabuf_v1");
   }
 
-  if (!self->wl_shell && !self->xdg_wm_base && !self->fullscreen_shell) {
+  if (!self->wl_shell && !self->xdg_wm_base && !self->fullscreen_shell && !self->ivi_application) {
     /* If wl_surface and wl_display are passed via GstContext
      * wl_shell, xdg_shell and zwp_fullscreen_shell are not used.
      * In this case is correct to continue.
      */
     g_warning ("Could not bind to either wl_shell, xdg_wm_base, "
-        "zwp_fullscreen_shell, video display may not work properly.");
+        "zwp_fullscreen_shell or ivi_application, video display may not work properly.");
   }
 
   self->thread = g_thread_try_new ("GstWlDisplay", gst_wl_display_thread_run,
