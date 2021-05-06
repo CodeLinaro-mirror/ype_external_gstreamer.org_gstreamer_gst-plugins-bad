@@ -246,7 +246,6 @@ gst_wayland_sink_init (GstWaylandSink * sink)
 {
   g_mutex_init (&sink->display_lock);
   g_mutex_init (&sink->render_lock);
-  memset (&sink->render_time, 0, sizeof(struct timeval));
   sink->shm_support_nv12 = 0;
 }
 
@@ -606,15 +605,6 @@ gst_wayland_sink_get_caps (GstBaseSink * bsink, GstCaps * filter)
       gst_value_list_append_and_take_value (&dmabuf_list, &value);
     }
 
-    // Add NV12_UBWC format string
-    if (ubwc_status && !sink->disable_ubwc) {
-      g_value_init (&value, G_TYPE_STRING);
-      g_value_set_static_string (&value,
-          gst_video_format_to_string (GST_VIDEO_FORMAT_NV12_UBWC));
-      GST_INFO_OBJECT(sink, "Force append NV12_UBWC support declaration in dma buffer support list!");
-      gst_value_list_append_and_take_value (&dmabuf_list, &value);
-    }
-
     gst_structure_take_value (gst_caps_get_structure (caps, 1), "format",
         &dmabuf_list);
 
@@ -758,12 +748,6 @@ static const struct wl_callback_listener frame_callback_listener = {
   frame_redraw_callback
 };
 
-static guint32
-caluculate_interval_ms(struct timeval *start, struct timeval *end)
-{
-  return (end->tv_sec - start->tv_sec) * 1000 + (end->tv_usec - start->tv_usec) / 1000;
-}
-
 /* must be called with the render lock */
 static void
 render_last_buffer (GstWaylandSink * sink, gboolean redraw)
@@ -780,17 +764,10 @@ render_last_buffer (GstWaylandSink * sink, gboolean redraw)
   callback = wl_surface_frame (surface);
   wl_callback_add_listener (callback, &frame_callback_listener, sink);
 
-  struct timeval cur_render_time;
-  memset (&cur_render_time, 0, sizeof(struct timeval));
-  gettimeofday(&cur_render_time, NULL);
   if (G_UNLIKELY (sink->video_info_changed && !redraw)) {
     info = &sink->video_info;
     sink->video_info_changed = FALSE;
-    if ((sink->render_time.tv_sec != 0) && (sink->render_time.tv_usec != 0)) {
-      GST_INFO_OBJECT (sink, "latency of resolution change is %dms", caluculate_interval_ms(&sink->render_time, &cur_render_time));
-    }
   }
-  memcpy (&sink->render_time, &cur_render_time, sizeof(struct timeval));
   gst_wl_window_render (sink->window, wlbuffer, info);
 }
 
@@ -894,22 +871,22 @@ static const struct wl_callback_listener sync_listener = {
 static void
 gbmbuf_create_succeeded(void *data, struct gbm_buffer_params *params, struct wl_buffer *new_buffer)
 {
-	GstWlBuffer * self = data;
-	self->wlbuffer = new_buffer;
-	GST_LOG(" gbmbuf_create_succeeded wl_buffer : %p",self->wlbuffer);
-	gbm_buffer_params_destroy(params);
+  GstWlBuffer * self = data;
+  self->wlbuffer = new_buffer;
+  GST_LOG(" gbmbuf_create_succeeded wl_buffer : %p",self->wlbuffer);
+  gbm_buffer_params_destroy(params);
 }
 
 static void
 gbmbuf_create_failed(void *data, struct gbm_buffer_params *params)
 {
-	GstWlBuffer * self = data;
-	gbm_buffer_params_destroy(params);
+  GstWlBuffer * self = data;
+  gbm_buffer_params_destroy(params);
 }
 
 static const struct gbm_buffer_params_listener gbmbuf_params_listener = {
-	gbmbuf_create_succeeded,
-	gbmbuf_create_failed
+  gbmbuf_create_succeeded,
+  gbmbuf_create_failed
 };
 
 static void
@@ -1090,18 +1067,7 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
     if (memory)
       gst_memory_unref (memory);
 
-    /* Difference bwteen omx and codec2 decoder as upstream component:
-     *
-     * 1.data_bak can be null if upstream is codec2 decoder. In this case upstream can
-     * pass gstbuffer without virtual address. The memory is used here to generate a
-     * unique key for each buffer for storing each pair of gst/wl buffers, which is not
-     * needed for codec2 case.
-     *
-     * 2.Output of codec2 decoder will be reallocated for each frame, we need to create
-     * new wlbuffer accordingly. And the key for each wlbuffer is set to zero by default.
-     * So when we instert a new wlbuffer into the hash table, the previous wlbuffer with
-     * same key(zero) will be released.
-     * */
+    g_warn_if_fail(data_bak && "Only support gbm/ion buf with valid memory and data addr!");
     if (data_bak) {
       int need_remove_cnt = 1;
       key = (gint64)data_bak;
@@ -1148,8 +1114,8 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
       } else {
         g_object_unref (gstwlbuf);
         if (sink->display->gbmbuf_backend) {
-          GST_WARNING_OBJECT (sink,
-                 " we can not get the wl buffer in time, ignore it");
+          GST_WARNING_OBJECT(sink, "we can not get the wl buffer in time with gbm backend protocol, skip gstbuf %p", buffer);
+          g_warn_if_fail(FALSE && "can not create wl buffer in time with gbm backend protocol, skip gstbuf");
           goto done;
         } else {
           /* to do :*/

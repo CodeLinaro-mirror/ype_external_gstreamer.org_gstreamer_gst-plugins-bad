@@ -237,12 +237,11 @@ registry_handle_global (void *data, struct wl_registry *registry,
   } else if (g_strcmp0 (interface, "ivi_application") == 0) {
     self->ivi_application = wl_registry_bind(registry, id, &ivi_application_interface, 1);
   } else if (g_strcmp0 (interface, "gbm_buffer_backend") == 0) {
-    GST_LOG("GBM BUF Interface registry");
+    GST_LOG("GBM BUF BACKEND Interface registry");
     /*Adding gbm_buffer_backend here*/
     self->gbmbuf_backend = wl_registry_bind(registry, id,
         &gbm_buffer_backend_interface, 1);
   }
-
 }
 
 static const struct wl_registry_listener registry_listener = {
