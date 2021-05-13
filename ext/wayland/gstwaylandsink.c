@@ -329,8 +329,6 @@ gst_wayland_sink_finalize (GObject * object)
 
   if (sink->last_buffer)
     gst_buffer_unref (sink->last_buffer);
-  if (sink->buffer_table)
-    g_hash_table_destroy(sink->buffer_table);
   if (sink->egldpy)
     eglTerminate(sink->egldpy);
   if (sink->display)
@@ -894,36 +892,6 @@ typedef struct _wlbuf_ops {
   void (*set) (GstWlBuffer *self, GstBuffer * gstbuffer);
 } wlbuf_ops;
 
-gboolean
-_set_old_flag_and_remove_too_old (gpointer key, gpointer value, gpointer user_data)
-{
-  GstWlBuffer *wl_buf = (GstWlBuffer*) value;
-  if (wl_buf) {
-    if (wl_buf->old_config) {
-      GST_DEBUG("will remove gstwlbuf %p, data %p", wl_buf, wl_buf->data);
-      return TRUE;  //that wl_buf is too old, belong to previous of previous resolution, should remove
-    }else{
-      wl_buf->old_config = TRUE;  //that wl_buf belong to previous resolution, set old flag
-    }
-  }
-  return FALSE;
-}
-
-gboolean
-_remove_old_n (gpointer key, gpointer value, gpointer user_data)
-{
-  int n = *(int*)user_data;
-  GstWlBuffer *wl_buf = (GstWlBuffer*) value;
-  if (n <= 0) {
-    return FALSE;
-  }else if (wl_buf && wl_buf->old_config) {
-    *(int*)user_data = n - 1;  //count - 1
-    GST_DEBUG("will remove gstwlbuf %p, data %p, n %d", wl_buf, wl_buf->data, n);
-    return TRUE;  //remove this item
-  }
-  return FALSE;
-}
-
 static GstFlowReturn
 gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
 {
@@ -934,10 +902,7 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
   GstVideoFormat format;
   GstVideoInfo old_vinfo;
   GstMemory *mem;
-  GstMemory *memory = NULL;
   struct wl_buffer *wbuf = NULL;
-  GstWlBuffer *gstwlbuf = NULL;
-  gint64 key = 0;
   GstFlowReturn ret = GST_FLOW_OK;
   GstVideoMeta* QVMeta = NULL;
 
@@ -968,12 +933,16 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
         gst_util_uint64_scale_int_round (info->width, info->par_n, info->par_d);
      sink->window->video_height = info->height;
 
-     /*remove too old wayland bufs, and mark other wayland bufs as old in table while video info change */
-     if (sink->buffer_table) {
-         g_hash_table_foreach_remove (sink->buffer_table, _set_old_flag_and_remove_too_old, NULL);
-         sink->buffer_table_has_old = TRUE;
-     }
+     /*remove too old wayland bufs*/
+     if (sink->display && sink->display->buffers) {
+       g_mutex_lock (&sink->display->buffers_mutex);
+       g_hash_table_foreach (sink->display->buffers, gst_wl_ref_wl_buffer, NULL);
+       g_mutex_unlock (&sink->display->buffers_mutex);
 
+       g_hash_table_foreach (sink->display->buffers,
+          (GHFunc) gst_wl_buffer_force_release_and_unref, NULL);
+       g_hash_table_remove_all (sink->display->buffers);
+     }
      /* set the initial size to be the same as the reported video size */
      if (gst_wl_window_is_toplevel (sink->window))
          gst_wl_window_set_render_rectangle (sink->window,
@@ -985,7 +954,7 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
   /* drop buffers until we get a frame callback */
   if (sink->redraw_pending) {
     GST_LOG_OBJECT (sink, "buffer %p dropped (redraw pending)", buffer);
-    goto done;
+    //goto done;
   }
 
   /* make sure that the application has called set_render_rectangle() */
@@ -1008,39 +977,6 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
   QVMeta = gst_wayland_sink_read_QVMeta(sink, buffer);
   if (G_LIKELY(QVMeta)) {
     wlbuf_ops wlbufops;
-    guint8* data_bak = NULL;
-
-    if (G_UNLIKELY (!sink->buffer_table)) {
-      sink->buffer_table = g_hash_table_new_full (g_int64_hash, g_int64_equal,
-                             g_free, destroy_gstwl_buffer);
-    }
-
-    if (gst_buffer_n_memory (buffer)) {
-      GstMapInfo map;
-      memory = gst_buffer_get_memory (buffer, 0);
-      gst_memory_map (memory, &map, GST_MAP_READ);
-      data_bak = map.data;
-      gst_memory_unmap (memory, &map);
-    }
-    if (memory)
-      gst_memory_unref (memory);
-
-    g_warn_if_fail(data_bak && "Only support gbm/ion buf with valid memory and data addr!");
-    if (data_bak) {
-      int need_remove_cnt = 1;
-      key = (gint64)data_bak;
-      gstwlbuf = (GstWlBuffer *) g_hash_table_lookup(sink->buffer_table, &key);
-      if (gstwlbuf && gstwlbuf->old_config) {
-        GST_INFO_OBJECT (sink, "remove the old wl buffer: %p, gstwlbuf->data %p, data addr %p", gstwlbuf, gstwlbuf->data, data_bak);
-        g_hash_table_remove (sink->buffer_table, &key);
-        gstwlbuf = NULL;
-        need_remove_cnt = 0;
-      }
-
-      if (need_remove_cnt > 0 && sink->buffer_table_has_old) {
-        sink->buffer_table_has_old = (0 == g_hash_table_foreach_remove(sink->buffer_table, _remove_old_n, &need_remove_cnt)) ? FALSE : TRUE;
-      }
-    }
 
     /* it would be better to just initiate ops once at global resource
      * registry and move related parts to wlbuffer module */
@@ -1048,37 +984,30 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
     wlbufops.add = gst_buffer_add_eglwl_buffer;
     wlbufops.set = gst_buffer_set_eglwl_buffer;
 
-    if (!gstwlbuf) {
+    if (!wlbuffer) {
       /* create a new wl_buffer */
-      gint64 *bufkey = g_malloc(sizeof(*bufkey));
-      gstwlbuf = g_object_new (GST_TYPE_WL_BUFFER, NULL);
-      *bufkey = key;
-      gstwlbuf->old_config = FALSE;
+      wlbuffer = g_object_new (GST_TYPE_WL_BUFFER, NULL);
 
-      wlbufops.create (sink, gstwlbuf, QVMeta);
-      GST_LOG_OBJECT(sink, "Created new wl buf %p. Usually, needn't create new wl buf for each frame showing", gstwlbuf->wlbuffer);
+      wlbufops.create (sink, wlbuffer, QVMeta);
+      GST_LOG_OBJECT(sink, "Created new wl buf %p. Usually, needn't create new wl buf for each frame showing", wlbuffer->wlbuffer);
 
-      if (gstwlbuf->wlbuffer) {
-        wlbufops.add (buffer, sink->display, gstwlbuf);
-
-        gstwlbuf->data = data_bak;
-        GST_LOG_OBJECT(sink, "Insert new entry:%p to hash table", data_bak);
-        g_hash_table_insert (sink->buffer_table, bufkey, gstwlbuf);
+      if (wlbuffer->wlbuffer) {
+        wlbufops.add (buffer, sink->display, wlbuffer);
       } else {
-        g_object_unref (gstwlbuf);
+        g_object_unref (wlbuffer);
         /* to do :*/
         goto no_wl_buffer;
       }
     } else {
-      if (gstwlbuf->used_by_compositor == TRUE) {
+      if (wlbuffer->used_by_compositor == TRUE) {
         /* if we render the same buffer continuously */
         GST_WARNING_OBJECT (sink,
              "the last same buffer is still in rendering (e.g. changing video rate)");
         goto done;
       } else  /* update userdata */
-        wlbufops.set (gstwlbuf, buffer);
+        wlbufops.set (wlbuffer, buffer);
     }
-    if (gstwlbuf) {
+    if (wlbuffer) {
       to_render = buffer;
     } else {
       GST_ERROR_OBJECT (sink, "could not create/get wl_buffer for fd meta case!");

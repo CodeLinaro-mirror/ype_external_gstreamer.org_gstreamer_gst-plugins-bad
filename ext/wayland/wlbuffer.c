@@ -95,7 +95,7 @@ gst_wl_buffer_dispose (GObject * gobject)
    * block and in the end the display will increase the refcount
    * of this GstWlBuffer, so it will not be finalized */
   if (self->display) {
-    gst_wl_display_unregister_buffer (self->display, self->gstmem);
+    gst_wl_display_unregister_buffer (self->display, self->data);
   }
 
   G_OBJECT_CLASS (gst_wl_buffer_parent_class)->dispose (gobject);
@@ -191,12 +191,18 @@ void
 gst_buffer_add_eglwl_buffer (GstBuffer * gstbuffer,
     GstWlDisplay * display, GstWlBuffer * self)
 {
+  GstMemory *mem0;
+  GstMapInfo map;
+
+  mem0 = gst_buffer_peek_memory (gstbuffer, 0);
+  gst_memory_map (mem0, &map, GST_MAP_READ);
+  self->current_gstbuffer = gstbuffer;
+  self->gstmem = mem0;
   self->current_gstbuffer = gstbuffer;
   self->display = display;
-  self->gstmem = gst_buffer_peek_memory (gstbuffer, 0);
-
-  gst_wl_display_register_buffer (self->display, self->gstmem, self);
-
+  self->data = map.data;
+  gst_wl_display_register_buffer (self->display, map.data, self);
+  gst_memory_unmap (mem0, &map);
   wl_buffer_add_listener (self->wlbuffer, &eglbuffer_listener, self);
 
   gst_mini_object_weak_ref (GST_MINI_OBJECT (self->gstmem),
@@ -206,9 +212,16 @@ gst_buffer_add_eglwl_buffer (GstBuffer * gstbuffer,
 void
 gst_buffer_set_eglwl_buffer (GstWlBuffer *self,GstBuffer * gstbuffer)
 {
+  GstMemory *mem0;
+  GstMapInfo map;
+
+  mem0 = gst_buffer_peek_memory (gstbuffer, 0);
+  gst_memory_map (mem0, &map, GST_MAP_READ);
   self->current_gstbuffer = gstbuffer;
-  self->gstmem = gst_buffer_peek_memory (gstbuffer, 0);
-  gst_wl_display_register_buffer (self->display, self->gstmem, self);
+  self->gstmem = mem0;
+  self->data = map.data;
+  gst_wl_display_register_buffer (self->display, map.data, self);
+  gst_memory_unmap (mem0, &map);
   wl_buffer_set_user_data(self->wlbuffer, self);
 
   gst_mini_object_weak_ref (GST_MINI_OBJECT (self->gstmem),
@@ -221,15 +234,20 @@ gst_buffer_add_wl_buffer (GstBuffer * gstbuffer, struct wl_buffer *wlbuffer,
     GstWlDisplay * display)
 {
   GstWlBuffer *self;
+  GstMemory *mem0;
+  GstMapInfo map;
+  GstWlBuffer *wlbuf = NULL;
 
+  mem0 = gst_buffer_peek_memory (gstbuffer, 0);
+  gst_memory_map (mem0, &map, GST_MAP_READ);
   self = g_object_new (GST_TYPE_WL_BUFFER, NULL);
   self->current_gstbuffer = gstbuffer;
   self->wlbuffer = wlbuffer;
   self->display = display;
-  self->gstmem = gst_buffer_peek_memory (gstbuffer, 0);
-
-  gst_wl_display_register_buffer (self->display, self->gstmem, self);
-
+  self->gstmem = mem0;
+  self->data = map.data;
+  gst_wl_display_register_buffer (self->display, map.data, self);
+  gst_memory_unmap (mem0, &map);
   wl_buffer_add_listener (self->wlbuffer, &buffer_listener, self);
 
   gst_mini_object_weak_ref (GST_MINI_OBJECT (self->gstmem),
@@ -242,8 +260,14 @@ gst_buffer_add_wl_buffer (GstBuffer * gstbuffer, struct wl_buffer *wlbuffer,
 GstWlBuffer *
 gst_buffer_get_wl_buffer (GstWlDisplay * display, GstBuffer * gstbuffer)
 {
-  GstMemory *mem0 = gst_buffer_peek_memory (gstbuffer, 0);
-  GstWlBuffer *wlbuf = gst_wl_display_lookup_buffer (display, mem0);
+  GstMemory *mem0;
+  GstMapInfo map;
+  GstWlBuffer *wlbuf = NULL;
+
+  mem0 = gst_buffer_peek_memory (gstbuffer, 0);
+  gst_memory_map (mem0, &map, GST_MAP_READ);
+  wlbuf = gst_wl_display_lookup_buffer (display, map.data);
+  gst_memory_unmap (mem0, &map);
   if (wlbuf)
     wlbuf->current_gstbuffer = gstbuffer;
   return wlbuf;

@@ -94,6 +94,8 @@ gboolean gst_wl_display_check_format_for_shm (GstWlDisplay * display,
     GstVideoFormat format);
 gboolean gst_wl_display_check_format_for_dmabuf (GstWlDisplay * display,
     GstVideoFormat format);
+void
+gst_wl_ref_wl_buffer (gpointer key, gpointer value, gpointer user_data);
 
 G_END_DECLS
 
