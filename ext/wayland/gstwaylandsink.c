@@ -244,6 +244,7 @@ gst_wayland_sink_class_init (GstWaylandSinkClass * klass)
 static void
 gst_wayland_sink_init (GstWaylandSink * sink)
 {
+  sink->egldpy = EGL_NO_DISPLAY;//Actually, it's 0(NULL).
   g_mutex_init (&sink->display_lock);
   g_mutex_init (&sink->render_lock);
   sink->shm_support_nv12 = 0;
@@ -444,7 +445,9 @@ gst_wayland_sink_find_display (GstWaylandSink * sink)
         }
       }
     }
-    gst_wayland_sink_setup_egl(sink);
+    if (sink->display && sink->display->gbmbuf_backend == NULL) {
+      gst_wayland_sink_setup_egl(sink);
+    }
   }
 
   g_mutex_unlock (&sink->display_lock);
