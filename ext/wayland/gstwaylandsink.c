@@ -85,7 +85,7 @@ GST_DEBUG_CATEGORY (gstwayland_debug);
 #define WL_VIDEO_FORMATS \
     "{ BGRx, BGRA, RGBx, xBGR, xRGB, RGBA, ABGR, ARGB, RGB, BGR, " \
     "RGB16, BGR16, YUY2, YVYU, UYVY, AYUV, NV12, NV21, NV16, " \
-    "YUV9, YVU9, Y41B, I420, YV12, Y42B, v308, NV12_UBWC }"
+    "YUV9, YVU9, Y41B, I420, YV12, Y42B, v308 }"
 
 static GstStaticPadTemplate sink_template = GST_STATIC_PAD_TEMPLATE ("sink",
     GST_PAD_SINK,
@@ -580,6 +580,12 @@ gst_wayland_sink_get_caps (GstBaseSink * bsink, GstCaps * filter)
     gint i;
     guint fmt;
     gint ubwc_status = 1;//assume all SOC support ubwc, no need to call libgbm to query from HW
+    GValue val1 = { 0, };
+    GValue compressions = { 0, };
+
+    ubwc_status = sink->display->nv12_modifier & DRM_FORMAT_MOD_QCOM_COMPRESSED ? 1: 0;//consider whether display support ubwc
+    g_value_init (&compressions, GST_TYPE_LIST);
+    g_value_init (&val1, G_TYPE_STRING);
 
     g_value_init (&shm_list, GST_TYPE_LIST);
     g_value_init (&dmabuf_list, GST_TYPE_LIST);
@@ -605,14 +611,6 @@ gst_wayland_sink_get_caps (GstBaseSink * bsink, GstCaps * filter)
       gst_value_list_append_and_take_value (&shm_list, &value);
     }
 
-    // Add NV12_UBWC format string as display shm only declare supporting NV12
-    if (ubwc_status && !sink->disable_ubwc) {
-      g_value_init (&value, G_TYPE_STRING);
-      g_value_set_static_string (&value,
-              gst_video_format_to_string (GST_VIDEO_FORMAT_NV12_UBWC));
-      GST_INFO_OBJECT(sink, "Force append NV12_UBWC support declaration in shm support list!");
-      gst_value_list_append_and_take_value (&shm_list, &value);
-    }
     gst_structure_take_value (gst_caps_get_structure (caps, 0), "format",
         &shm_list);
 
@@ -625,17 +623,17 @@ gst_wayland_sink_get_caps (GstBaseSink * bsink, GstCaps * filter)
       gst_value_list_append_and_take_value (&dmabuf_list, &value);
     }
 
-    // Add NV12_UBWC format string
-    if (ubwc_status && !sink->disable_ubwc) {
-      g_value_init (&value, G_TYPE_STRING);
-      g_value_set_static_string (&value,
-          gst_video_format_to_string (GST_VIDEO_FORMAT_NV12_UBWC));
-      GST_INFO_OBJECT(sink, "Force append NV12_UBWC support declaration in dma buffer support list!");
-      gst_value_list_append_and_take_value (&dmabuf_list, &value);
-    }
-
     gst_structure_take_value (gst_caps_get_structure (caps, 1), "format",
         &dmabuf_list);
+
+    g_value_set_static_string (&val1, "linear");
+    gst_value_list_append_value (&compressions, &val1);
+
+    if(ubwc_status && !sink->disable_ubwc) {
+      g_value_set_static_string (&val1, "ubwc");
+      gst_value_list_append_value (&compressions, &val1);
+    }
+    gst_structure_take_value (gst_caps_get_structure (caps, 1), "compression", &compressions);
 
     GST_DEBUG_OBJECT (sink, "display caps: %" GST_PTR_FORMAT, caps);
   }
@@ -709,7 +707,7 @@ gst_wayland_sink_set_caps (GstBaseSink * bsink, GstCaps * caps)
     if (!gst_wl_display_check_format_for_dmabuf (sink->display, format))
       goto unsupported_format;
   } else if (!gst_wl_display_check_format_for_shm (sink->display, format)) {
-    if (sink->shm_support_nv12 == 0 && (format==GST_VIDEO_FORMAT_NV12||format==GST_VIDEO_FORMAT_NV12_UBWC)) {
+    if (sink->shm_support_nv12 == 0 && (format==GST_VIDEO_FORMAT_NV12)) {
       GST_INFO_OBJECT (sink, "SHM declare not support NV12/UBWC, ignore that declaration, still allow fmt %d", format);
     }else
       goto unsupported_format;
@@ -823,7 +821,7 @@ gst_wayland_sink_create_wl_buffer(GstWaylandSink *sink, GstWlBuffer *self,
   h = sink->video_info.height;
   fmt = GST_VIDEO_INFO_FORMAT(&sink->video_info);
 
-  if(fmt == GST_VIDEO_FORMAT_NV12 || fmt == GST_VIDEO_FORMAT_NV12_UBWC) {
+  if(fmt == GST_VIDEO_FORMAT_NV12) {
     EGLint attribs[] = {
       EGL_WIDTH, 0,
       EGL_HEIGHT, 0,
