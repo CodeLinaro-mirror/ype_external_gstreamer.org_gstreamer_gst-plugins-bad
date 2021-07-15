@@ -831,7 +831,7 @@ gst_wayland_sink_create_wl_buffer(GstWaylandSink *sink, GstWlBuffer *self,
       EGL_DMA_BUF_PLANE0_PITCH_EXT, 0,
       EGL_NONE};
 
-    g_warn_if_fail( (fmt==GST_VIDEO_FORMAT_RGBA||fmt==GST_VIDEO_FORMAT_RGBA_UBWC||fmt==GST_VIDEO_FORMAT_RGBx) && "fmt isn't GST RGBA/RGBA_UBWC/RGBx, display probably has issue!" );
+    g_warn_if_fail( (fmt==GST_VIDEO_FORMAT_RGBA||fmt==GST_VIDEO_FORMAT_RGBx) && "fmt isn't GST RGBA/RGBx, display probably has issue!" );
 
     attribs[1]  = w;
     attribs[3]  = h;
@@ -843,7 +843,7 @@ gst_wayland_sink_create_wl_buffer(GstWaylandSink *sink, GstWlBuffer *self,
     memcpy(attr, attribs, sizeof(attribs));
   }
 
-  GST_DEBUG_OBJECT(sink, "create wl buffer from elg :%p fd %d size %d, w h %d %d",
+  GST_DEBUG_OBJECT(sink, "create wl buffer from egl :%p fd %d size %d, w h %d %d",
     sink->egldpy,FD_OF_QVMETA(QVMeta),DATASZ_OF_QVMETA(QVMeta),w,h);
 
   eglimg = sink->eglCreateImage(sink->egldpy, EGL_NO_CONTEXT, EGL_LINUX_DMA_BUF_EXT, NULL, attr);
