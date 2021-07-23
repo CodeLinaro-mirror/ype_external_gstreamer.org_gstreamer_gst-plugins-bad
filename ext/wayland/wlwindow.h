@@ -37,6 +37,19 @@ G_BEGIN_DECLS
 typedef struct _GstWlWindow GstWlWindow;
 typedef struct _GstWlWindowClass GstWlWindowClass;
 
+typedef struct _wlwpviewport_pars
+{
+  gint src_x;
+  gint src_y;
+  gint src_w;
+  gint src_h;
+  gint dst_w;
+  gint dst_h;
+}wlwpviewport_pars;
+
+#define IS_WLWPVIEWPORT_SET_SOURCE_PAR_VALID(par)       ( NULL != par && ((par)->src_w > 0 && (par)->src_h > 0) )
+#define IS_WLWPVIEWPORT_SET_DESTINATION_PAR_VALID(par)  ( NULL != par && ((par)->dst_w > 0 && (par)->dst_h > 0) )
+
 struct _GstWlWindow
 {
   GObject parent_instance;
@@ -61,6 +74,9 @@ struct _GstWlWindow
   gint surface_width, surface_height;
 
   gboolean no_border_update;
+
+  wlwpviewport_pars* p_wlwpvp_pars;
+  gint area_surface_width, area_surface_height;
 };
 
 struct _GstWlWindowClass

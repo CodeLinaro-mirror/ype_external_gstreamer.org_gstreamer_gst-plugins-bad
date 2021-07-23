@@ -279,10 +279,30 @@ gst_wl_window_resize_video_surface (GstWlWindow * window, gboolean commit)
 
   if (window->video_viewport_wp) {
     gst_video_sink_center_rect (src, dst, &res, TRUE);
-    wp_viewport_set_destination (window->video_viewport_wp, res.w, res.h);
+
+    if (IS_WLWPVIEWPORT_SET_SOURCE_PAR_VALID(window->p_wlwpvp_pars)) {
+      GST_INFO ("Calling wp_viewport_set_source for video %p, %d, %d, %d, %d", window->video_viewport_wp, window->p_wlwpvp_pars->src_x, window->p_wlwpvp_pars->src_y, window->p_wlwpvp_pars->src_w, window->p_wlwpvp_pars->src_h);
+      wp_viewport_set_source (window->video_viewport_wp, wl_fixed_from_int(window->p_wlwpvp_pars->src_x), wl_fixed_from_int(window->p_wlwpvp_pars->src_y), wl_fixed_from_int(window->p_wlwpvp_pars->src_w), wl_fixed_from_int(window->p_wlwpvp_pars->src_h));
+    }
+
+    if (IS_WLWPVIEWPORT_SET_DESTINATION_PAR_VALID(window->p_wlwpvp_pars)) {
+      GST_INFO ("Calling wp_viewport_set_destination for video %p, %d, %d", window->video_viewport_wp, window->p_wlwpvp_pars->dst_w, window->p_wlwpvp_pars->dst_h);
+      wp_viewport_set_destination (window->video_viewport_wp, window->p_wlwpvp_pars->dst_w, window->p_wlwpvp_pars->dst_h);
+    }else
+      wp_viewport_set_destination (window->video_viewport_wp, res.w, res.h);
   } else if (window->video_viewport) {
     gst_video_sink_center_rect (src, dst, &res, TRUE);
-    wl_viewport_set_destination (window->video_viewport, res.w, res.h);
+
+    if (IS_WLWPVIEWPORT_SET_SOURCE_PAR_VALID(window->p_wlwpvp_pars)) {
+      GST_INFO ("Calling wl_viewport_set_source for video %p, %d, %d, %d, %d", window->video_viewport, window->p_wlwpvp_pars->src_x, window->p_wlwpvp_pars->src_y, window->p_wlwpvp_pars->src_w, window->p_wlwpvp_pars->src_h);
+      wl_viewport_set_source (window->video_viewport, wl_fixed_from_int(window->p_wlwpvp_pars->src_x), wl_fixed_from_int(window->p_wlwpvp_pars->src_y), wl_fixed_from_int(window->p_wlwpvp_pars->src_w), wl_fixed_from_int(window->p_wlwpvp_pars->src_h));
+    }
+
+    if (IS_WLWPVIEWPORT_SET_DESTINATION_PAR_VALID(window->p_wlwpvp_pars)) {
+      GST_INFO ("Calling wl_viewport_set_destination for video %p, %d, %d", window->video_viewport, window->p_wlwpvp_pars->dst_w, window->p_wlwpvp_pars->dst_h);
+      wl_viewport_set_destination (window->video_viewport, window->p_wlwpvp_pars->dst_w, window->p_wlwpvp_pars->dst_h);
+    }else
+      wl_viewport_set_destination (window->video_viewport, res.w, res.h);
   } else {
     gst_video_sink_center_rect (src, dst, &res, FALSE);
   }
@@ -295,7 +315,13 @@ gst_wl_window_resize_video_surface (GstWlWindow * window, gboolean commit)
   wl_region_destroy (region);
 
   if (commit) {
-    wl_surface_damage (window->video_surface, 0, 0, res.w, res.h);
+    if (IS_WLWPVIEWPORT_SET_DESTINATION_PAR_VALID(window->p_wlwpvp_pars)) {
+      GST_INFO ("Calling wl_surface_damage for dst scaled video surface %p %d %d", window->video_surface, window->p_wlwpvp_pars->dst_w, window->p_wlwpvp_pars->dst_h);
+      wl_surface_damage (window->video_surface, 0, 0, window->p_wlwpvp_pars->dst_w, window->p_wlwpvp_pars->dst_h);
+    }else{
+      GST_INFO ("Calling wl_surface_damage for video surface %p %d %d", window->video_surface, res.w, res.h);
+      wl_surface_damage (window->video_surface, 0, 0, res.w, res.h);
+    }
     wl_surface_commit (window->video_surface);
   }
 
@@ -308,8 +334,13 @@ gst_wl_window_resize_video_surface (GstWlWindow * window, gboolean commit)
   }
 
   /* this is saved for use in wl_surface_damage */
-  window->surface_width = res.w;
-  window->surface_height = res.h;
+  if (IS_WLWPVIEWPORT_SET_DESTINATION_PAR_VALID(window->p_wlwpvp_pars)) {
+    window->surface_width = window->p_wlwpvp_pars->dst_w;
+    window->surface_height = window->p_wlwpvp_pars->dst_h;
+  }else{
+    window->surface_width = res.w;
+    window->surface_height = res.h;
+  }
 }
 
 void
@@ -336,8 +367,8 @@ gst_wl_window_render (GstWlWindow * window, GstWlBuffer * buffer,
   if (G_UNLIKELY (info)) {
     /* commit also the parent (area_surface) in order to change
      * the position of the video_subsurface */
-    wl_surface_damage (window->area_surface, 0, 0, window->render_rectangle.w,
-        window->render_rectangle.h);
+    wl_surface_damage (window->area_surface, 0, 0, window->area_surface_width,
+        window->area_surface_height);
     wl_surface_commit (window->area_surface);
     wl_subsurface_set_desync (window->video_subsurface);
   }
@@ -408,15 +439,25 @@ gst_wl_window_set_render_rectangle (GstWlWindow * window, gint x, gint y,
   window->render_rectangle.h = h;
 
 
+
   /* position the area inside the parent - needs a parent commit to apply */
   if (window->area_subsurface)
     wl_subsurface_set_position (window->area_subsurface, x, y);
 
   /* change the size of the area */
-  if (window->area_viewport_wp)
-    wp_viewport_set_destination (window->area_viewport_wp, w, h);
-  else if (window->area_viewport)
-    wl_viewport_set_destination (window->area_viewport, w, h);
+  if (window->area_viewport_wp) {
+    if (IS_WLWPVIEWPORT_SET_DESTINATION_PAR_VALID(window->p_wlwpvp_pars)) {
+      GST_INFO ("Calling wp_viewport_set_destination for area %p, %d, %d", window->area_viewport_wp, window->p_wlwpvp_pars->dst_w, window->p_wlwpvp_pars->dst_h);
+      wp_viewport_set_destination (window->area_viewport_wp, window->p_wlwpvp_pars->dst_w, window->p_wlwpvp_pars->dst_h);
+    }else
+      wp_viewport_set_destination (window->area_viewport_wp, w, h);
+  } else if (window->area_viewport) {
+    if (IS_WLWPVIEWPORT_SET_DESTINATION_PAR_VALID(window->p_wlwpvp_pars)) {
+      GST_INFO ("Calling wl_viewport_set_destination for area %p, %d, %d", window->area_viewport, window->p_wlwpvp_pars->dst_w, window->p_wlwpvp_pars->dst_h);
+      wl_viewport_set_destination (window->area_viewport, window->p_wlwpvp_pars->dst_w, window->p_wlwpvp_pars->dst_h);
+    }else
+      wl_viewport_set_destination (window->area_viewport, w, h);
+  }
 
   gst_wl_window_update_borders (window);
 
@@ -425,7 +466,17 @@ gst_wl_window_set_render_rectangle (GstWlWindow * window, gint x, gint y,
     gst_wl_window_resize_video_surface (window, TRUE);
   }
 
-  wl_surface_damage (window->area_surface, 0, 0, w, h);
+  if (IS_WLWPVIEWPORT_SET_DESTINATION_PAR_VALID(window->p_wlwpvp_pars)) {
+    GST_INFO ("Calling wl_surface_damage for dst scaled area surface %p, %d, %d", window->area_surface, window->p_wlwpvp_pars->dst_w, window->p_wlwpvp_pars->dst_h);
+    wl_surface_damage (window->area_surface, 0, 0, window->p_wlwpvp_pars->dst_w, window->p_wlwpvp_pars->dst_h);
+    window->area_surface_width = window->p_wlwpvp_pars->dst_w;
+    window->area_surface_height = window->p_wlwpvp_pars->dst_h;
+  }else{
+    GST_INFO ("Calling wl_surface_damage for area surface %p, %d, %d", window->area_surface, w, h);
+    wl_surface_damage (window->area_surface, 0, 0, w, h);
+    window->area_surface_width = w;
+    window->area_surface_height = h;
+  }
   wl_surface_commit (window->area_surface);
 
   if (window->video_width != 0)

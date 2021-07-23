@@ -171,10 +171,12 @@ registry_handle_global (void *data, struct wl_registry *registry,
     wl_shm_add_listener (self->shm, &shm_listener, self);
   } else if (g_strcmp0 (interface, "wl_scaler") == 0) {
     self->scaler = wl_registry_bind (registry, id, &wl_scaler_interface, 2);
+    GST_INFO("register scaler %p!", self->scaler);
   } else if (g_strcmp0 (interface, "ivi_application") == 0) {
     self->ivi_application = wl_registry_bind(registry, id, &ivi_application_interface, 1);
   } else if (g_strcmp0 (interface, "wp_viewporter") == 0) {
     self->viewporter = wl_registry_bind (registry, id, &wp_viewporter_interface, 1);
+    GST_INFO("register viewporter %p!", self->viewporter);
   }
   else if (g_strcmp0 (interface, "gbm_buffer_backend") == 0) {
       GST_LOG("GBM BUF Interface registry");

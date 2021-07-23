@@ -76,7 +76,20 @@ enum
   PROP_0,
   PROP_DISPLAY,
   PROP_DISABLE_UBWC,
+  PROP_WLWPVIEWPORT_SRC_X,
+  PROP_WLWPVIEWPORT_SRC_Y,
+  PROP_WLWPVIEWPORT_SRC_W,
+  PROP_WLWPVIEWPORT_SRC_H,
+  PROP_WLWPVIEWPORT_DST_W,
+  PROP_WLWPVIEWPORT_DST_H,
 };
+
+#define WLWPVIEWPORT_SRC_X_DEFAULT 0
+#define WLWPVIEWPORT_SRC_Y_DEFAULT 0
+#define WLWPVIEWPORT_SRC_W_DEFAULT 0
+#define WLWPVIEWPORT_SRC_H_DEFAULT 0
+#define WLWPVIEWPORT_DST_W_DEFAULT 0
+#define WLWPVIEWPORT_DST_H_DEFAULT 0
 
 GST_DEBUG_CATEGORY (gstwayland_debug);
 #define GST_CAT_DEFAULT gstwayland_debug
@@ -245,6 +258,37 @@ gst_wayland_sink_class_init (GstWaylandSinkClass * klass)
       g_param_spec_boolean ("disable-ubwc", "Disable UBWC",
           "Disable UBWC in the video sink",
           FALSE, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
+
+  g_object_class_install_property (gobject_class, PROP_WLWPVIEWPORT_SRC_X,
+      g_param_spec_int ("scaler-viewporter-src-x", "Src-x",
+          "scaler or viewporter defined src_x of set_source interface",
+          G_MININT, G_MAXINT, WLWPVIEWPORT_SRC_X_DEFAULT, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
+
+  g_object_class_install_property (gobject_class, PROP_WLWPVIEWPORT_SRC_Y,
+      g_param_spec_int ("scaler-viewporter-src-y", "Src-y",
+          "scaler or viewporter defined src_y of set_source interface",
+          G_MININT, G_MAXINT, WLWPVIEWPORT_SRC_Y_DEFAULT, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
+
+  g_object_class_install_property (gobject_class, PROP_WLWPVIEWPORT_SRC_W,
+      g_param_spec_int ("scaler-viewporter-src-w", "Src-w",
+          "scaler or viewporter defined src_width of set_source interface",
+          G_MININT, G_MAXINT, WLWPVIEWPORT_SRC_W_DEFAULT, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
+
+  g_object_class_install_property (gobject_class, PROP_WLWPVIEWPORT_SRC_H,
+      g_param_spec_int ("scaler-viewporter-src-h", "Src-h",
+          "scaler or viewporter defined src_height of set_source interface",
+          G_MININT, G_MAXINT, WLWPVIEWPORT_SRC_H_DEFAULT, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
+
+  g_object_class_install_property (gobject_class, PROP_WLWPVIEWPORT_DST_W,
+      g_param_spec_int ("scaler-viewporter-dst-w", "Dst-w",
+          "scaler or viewporter defined dst_width of set_destination interface",
+          G_MININT, G_MAXINT, WLWPVIEWPORT_DST_W_DEFAULT, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
+
+  g_object_class_install_property (gobject_class, PROP_WLWPVIEWPORT_DST_H,
+      g_param_spec_int ("scaler-viewporter-dst-h", "Dst-h",
+          "scaler or viewporter defined dst_height of set_destination interface",
+          G_MININT, G_MAXINT, WLWPVIEWPORT_DST_H_DEFAULT, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
+
 }
 
 static void
@@ -260,6 +304,13 @@ gst_wayland_sink_init (GstWaylandSink * sink)
     g_mutex_init (&mgr->status_lock);
   }
 #endif
+
+  sink->wlwpvp_pars.src_x = WLWPVIEWPORT_SRC_X_DEFAULT;
+  sink->wlwpvp_pars.src_y = WLWPVIEWPORT_SRC_Y_DEFAULT;
+  sink->wlwpvp_pars.src_w = WLWPVIEWPORT_SRC_W_DEFAULT;
+  sink->wlwpvp_pars.src_h = WLWPVIEWPORT_SRC_H_DEFAULT;
+  sink->wlwpvp_pars.dst_w = WLWPVIEWPORT_DST_W_DEFAULT;
+  sink->wlwpvp_pars.dst_h = WLWPVIEWPORT_DST_H_DEFAULT;
 }
 
 static void
@@ -277,6 +328,36 @@ gst_wayland_sink_get_property (GObject * object,
     case PROP_DISABLE_UBWC:
       GST_OBJECT_LOCK (sink);
       g_value_set_boolean (value, sink->disable_ubwc);
+      GST_OBJECT_UNLOCK (sink);
+      break;
+    case PROP_WLWPVIEWPORT_SRC_X:
+      GST_OBJECT_LOCK (sink);
+      g_value_set_int (value, sink->wlwpvp_pars.src_x );
+      GST_OBJECT_UNLOCK (sink);
+      break;
+    case PROP_WLWPVIEWPORT_SRC_Y:
+      GST_OBJECT_LOCK (sink);
+      g_value_set_int (value, sink->wlwpvp_pars.src_y );
+      GST_OBJECT_UNLOCK (sink);
+      break;
+    case PROP_WLWPVIEWPORT_SRC_W:
+      GST_OBJECT_LOCK (sink);
+      g_value_set_int (value, sink->wlwpvp_pars.src_w );
+      GST_OBJECT_UNLOCK (sink);
+      break;
+    case PROP_WLWPVIEWPORT_SRC_H:
+      GST_OBJECT_LOCK (sink);
+      g_value_set_int (value, sink->wlwpvp_pars.src_h );
+      GST_OBJECT_UNLOCK (sink);
+      break;
+    case PROP_WLWPVIEWPORT_DST_W:
+      GST_OBJECT_LOCK (sink);
+      g_value_set_int (value, sink->wlwpvp_pars.dst_w );
+      GST_OBJECT_UNLOCK (sink);
+      break;
+    case PROP_WLWPVIEWPORT_DST_H:
+      GST_OBJECT_LOCK (sink);
+      g_value_set_int (value, sink->wlwpvp_pars.dst_h );
       GST_OBJECT_UNLOCK (sink);
       break;
     default:
@@ -300,6 +381,36 @@ gst_wayland_sink_set_property (GObject * object,
     case PROP_DISABLE_UBWC:
       GST_OBJECT_LOCK (sink);
       sink->disable_ubwc = g_value_get_boolean (value);
+      GST_OBJECT_UNLOCK (sink);
+      break;
+    case PROP_WLWPVIEWPORT_SRC_X:
+      GST_OBJECT_LOCK (sink);
+      sink->wlwpvp_pars.src_x = g_value_get_int (value);
+      GST_OBJECT_UNLOCK (sink);
+      break;
+    case PROP_WLWPVIEWPORT_SRC_Y:
+      GST_OBJECT_LOCK (sink);
+      sink->wlwpvp_pars.src_y = g_value_get_int (value);
+      GST_OBJECT_UNLOCK (sink);
+      break;
+    case PROP_WLWPVIEWPORT_SRC_W:
+      GST_OBJECT_LOCK (sink);
+      sink->wlwpvp_pars.src_w = g_value_get_int (value);
+      GST_OBJECT_UNLOCK (sink);
+      break;
+    case PROP_WLWPVIEWPORT_SRC_H:
+      GST_OBJECT_LOCK (sink);
+      sink->wlwpvp_pars.src_h = g_value_get_int (value);
+      GST_OBJECT_UNLOCK (sink);
+      break;
+    case PROP_WLWPVIEWPORT_DST_W:
+      GST_OBJECT_LOCK (sink);
+      sink->wlwpvp_pars.dst_w = g_value_get_int (value);
+      GST_OBJECT_UNLOCK (sink);
+      break;
+    case PROP_WLWPVIEWPORT_DST_H:
+      GST_OBJECT_LOCK (sink);
+      sink->wlwpvp_pars.dst_h = g_value_get_int (value);
       GST_OBJECT_UNLOCK (sink);
       break;
     default:
@@ -1196,6 +1307,12 @@ gst_wayland_sink_render (GstBaseSink * bsink, GstBuffer * buffer)
       /* if we were not provided a window, create one ourselves */
       sink->window =
           gst_wl_window_new_toplevel (sink->display, &sink->video_info);
+    }
+
+    if (sink->window) {
+      GST_INFO_OBJECT (sink, "assign window->p_wlwpvp_pars as %p", &sink->wlwpvp_pars);
+      sink->window->p_wlwpvp_pars = &sink->wlwpvp_pars;
+      //TODO: If window's lifecycle is longer than sink, window should contain an individual pars structure and do deep copy whenever pars value changing
     }
   }
   if (sink->video_info_changed)

@@ -86,6 +86,8 @@ struct _GstWaylandSink
   GstBuffer *last_buffer;
 
   void * swframe_manager;//To manage those frame buffers which are from 3rd party software dec or filter
+
+  wlwpviewport_pars wlwpvp_pars;
 };
 
 struct _GstWaylandSinkClass
