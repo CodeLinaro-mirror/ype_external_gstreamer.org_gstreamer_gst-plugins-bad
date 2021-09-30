@@ -67,6 +67,7 @@ struct _GstWaylandSink
   PFNEGLCREATEIMAGEKHRPROC eglCreateImage;
   PFNEGLDESTROYIMAGEKHRPROC eglDestroyImage;
   PFNEGLCREATEWAYLANDBUFFERFROMIMAGEWL eglCreateWaylandBufferFromImage;
+  GHashTable *buffer_table;
   gboolean video_info_changed;
   GstVideoInfo video_info;
   gboolean fullscreen;
@@ -77,6 +78,7 @@ struct _GstWaylandSink
   gboolean redraw_pending;
   GMutex render_lock;
   GstBuffer *last_buffer;
+  gboolean buffer_table_has_old;
   int shm_support_nv12;
 };
 
