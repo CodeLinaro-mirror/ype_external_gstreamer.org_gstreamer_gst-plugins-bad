@@ -70,7 +70,10 @@ enum
   PROP_DISPLAY,
   PROP_FULLSCREEN,
   PROP_DISABLE_UBWC,
+  PROP_NOT_CHKPLATFORM,
 };
+
+#define PROP_NOT_CHKPLATFORM_DEFAULT_VALUE (FALSE)
 
 GST_DEBUG_CATEGORY (gstwayland_debug);
 #define GST_CAT_DEFAULT gstwayland_debug
@@ -240,6 +243,11 @@ gst_wayland_sink_class_init (GstWaylandSinkClass * klass)
       g_param_spec_boolean ("disable-ubwc", "Disable UBWC",
           "Disable UBWC in the video sink",
           FALSE, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
+
+  g_object_class_install_property (gobject_class, PROP_NOT_CHKPLATFORM,
+      g_param_spec_boolean ("not-check-platform", "Not check board platform",
+          "Not check board platform to decide protocol solution",
+          PROP_NOT_CHKPLATFORM_DEFAULT_VALUE, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
 }
 
 static void
@@ -248,6 +256,7 @@ gst_wayland_sink_init (GstWaylandSink * sink)
   g_mutex_init (&sink->display_lock);
   g_mutex_init (&sink->render_lock);
   sink->shm_support_nv12 = 0;
+  sink->not_chkplatform = PROP_NOT_CHKPLATFORM_DEFAULT_VALUE;
 }
 
 static void
@@ -284,6 +293,11 @@ gst_wayland_sink_get_property (GObject * object,
       g_value_set_boolean (value, sink->disable_ubwc);
       GST_OBJECT_UNLOCK (sink);
       break;
+    case PROP_NOT_CHKPLATFORM:
+      GST_OBJECT_LOCK (sink);
+      g_value_set_boolean (value, sink->not_chkplatform);
+      GST_OBJECT_UNLOCK (sink);
+      break;
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
       break;
@@ -310,6 +324,11 @@ gst_wayland_sink_set_property (GObject * object,
     case PROP_DISABLE_UBWC:
       GST_OBJECT_LOCK (sink);
       sink->disable_ubwc = g_value_get_boolean (value);
+      GST_OBJECT_UNLOCK (sink);
+      break;
+    case PROP_NOT_CHKPLATFORM:
+      GST_OBJECT_LOCK (sink);
+      sink->not_chkplatform = g_value_get_boolean (value);
       GST_OBJECT_UNLOCK (sink);
       break;
     default:
@@ -1004,8 +1023,8 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
     goto render;
   }
 
-  gboolean is_support_dmabuf = sink->shm_support_nv12 == 1 && gst_buffer_n_memory (buffer) && gst_is_dmabuf_memory (gst_buffer_peek_memory (buffer, 0));
-  GST_LOG_OBJECT (sink, "is_support_dmabuf %d, shm_support_nv12 %d", is_support_dmabuf?1:0, sink->shm_support_nv12);
+  gboolean is_support_dmabuf = (sink->shm_support_nv12 == 1 || sink->not_chkplatform) && gst_buffer_n_memory (buffer) && gst_is_dmabuf_memory (gst_buffer_peek_memory (buffer, 0));
+  GST_LOG_OBJECT (sink, "is_support_dmabuf: %s, shm_support_nv12: %d, not_chkplatform: %s", is_support_dmabuf?"true":"false", sink->shm_support_nv12, sink->not_chkplatform?"true":"false");
   QVMeta = gst_wayland_sink_read_QVMeta(sink, buffer);
   if (G_LIKELY(QVMeta) && ! is_support_dmabuf) {
     wlbuf_ops wlbufops;
