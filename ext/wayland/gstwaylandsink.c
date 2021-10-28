@@ -85,7 +85,7 @@ GST_DEBUG_CATEGORY (gstwayland_debug);
 #define WL_VIDEO_FORMATS \
     "{ BGRx, BGRA, RGBx, xBGR, xRGB, RGBA, ABGR, ARGB, RGB, BGR, " \
     "RGB16, BGR16, YUY2, YVYU, UYVY, AYUV, NV12, NV21, NV16, " \
-    "YUV9, YVU9, Y41B, I420, YV12, Y42B, v308 }"
+    "YUV9, YVU9, Y41B, I420, YV12, Y42B, v308, P010_10LE, NV12_10LE32 }"
 
 static GstStaticPadTemplate sink_template = GST_STATIC_PAD_TEMPLATE ("sink",
     GST_PAD_SINK,
@@ -611,6 +611,24 @@ gst_wayland_sink_get_caps (GstBaseSink * bsink, GstCaps * filter)
       gst_value_list_append_and_take_value (&shm_list, &value);
     }
 
+    // Add P010_10LE format string, just a workaround
+    {
+      g_value_init (&value, G_TYPE_STRING);
+      g_value_set_static_string (&value,
+              gst_video_format_to_string (GST_VIDEO_FORMAT_P010_10LE));
+      GST_INFO_OBJECT(sink, "Force append P010_10LE support declaration in shm support list!");
+      gst_value_list_append_and_take_value (&shm_list, &value);
+    }
+
+    // Add NV12_10LE32 format string, just a workaround
+    {
+      g_value_init (&value, G_TYPE_STRING);
+      g_value_set_static_string (&value,
+              gst_video_format_to_string (GST_VIDEO_FORMAT_NV12_10LE32));
+      GST_INFO_OBJECT(sink, "Force append P010_10LE support declaration in shm support list!");
+      gst_value_list_append_and_take_value (&shm_list, &value);
+    }
+
     gst_structure_take_value (gst_caps_get_structure (caps, 0), "format",
         &shm_list);
 
@@ -703,7 +721,7 @@ gst_wayland_sink_set_caps (GstBaseSink * bsink, GstCaps * caps)
       GST_CAPS_FEATURE_MEMORY_DMABUF);
 
   /* validate the format base on the memory type. */
-  if (use_dmabuf) {
+  if (use_dmabuf || sink->display->dmabuf_formats->len) {//judge len is just a workaround
     if (!gst_wl_display_check_format_for_dmabuf (sink->display, format))
       goto unsupported_format;
   } else if (!gst_wl_display_check_format_for_shm (sink->display, format)) {

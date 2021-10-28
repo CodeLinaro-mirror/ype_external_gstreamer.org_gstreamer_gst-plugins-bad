@@ -147,6 +147,7 @@ dmabuf_modifier(void *data, struct zwp_linux_dmabuf_v1 *zwp_linux_dmabuf_v1, uin
 
   GstWlDisplay *self = data;
   guint64 modifier = ((uint64_t) modifier_hi << 32) | modifier_lo;
+  GST_INFO("dmabuf_modifier format %d modifier 0x%llx", format, modifier);
   switch (format) {
   case DRM_FORMAT_XRGB8888:
     break;
@@ -164,7 +165,8 @@ dmabuf_modifier(void *data, struct zwp_linux_dmabuf_v1 *zwp_linux_dmabuf_v1, uin
   }
   if (gst_wl_dmabuf_format_to_video_format (format) != GST_VIDEO_FORMAT_UNKNOWN)
     g_array_append_val (self->dmabuf_formats, format);
- }
+}
+
 static const struct zwp_linux_dmabuf_v1_listener dmabuf_listener = {
   dmabuf_format,
   dmabuf_modifier,
