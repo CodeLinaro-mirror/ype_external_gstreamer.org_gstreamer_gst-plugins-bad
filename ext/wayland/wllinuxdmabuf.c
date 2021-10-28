@@ -90,6 +90,10 @@ gst_wl_linux_dmabuf_construct_wl_buffer (GstBuffer * buf,
   modifier = p_modifier ? *p_modifier : DRM_FORMAT_MOD_INVALID;
   GST_INFO_OBJECT(display, "Found modifier: gstbuf %p, %p, modifier val 0x%llx", buf, p_modifier, modifier);
 
+  if(GST_VIDEO_INFO_FORMAT (info) == GST_VIDEO_FORMAT_P010_10LE && modifier != DRM_FORMAT_MOD_INVALID) {
+    modifier = 0;//just a workaround
+  }
+
   mem = gst_buffer_peek_memory (buf, 0);
   format = gst_video_format_to_wl_dmabuf_format (GST_VIDEO_INFO_FORMAT (info));
 

@@ -81,6 +81,7 @@ static const wl_ShmVideoFormat shm_formats[] = {
   {WL_SHM_FORMAT_YVU420, GST_VIDEO_FORMAT_YV12},
   {WL_SHM_FORMAT_YUV422, GST_VIDEO_FORMAT_Y42B},
   {WL_SHM_FORMAT_YUV444, GST_VIDEO_FORMAT_v308},
+  {WL_SHM_FORMAT_P010, GST_VIDEO_FORMAT_P010_10LE},
 };
 
 static const wl_DmabufVideoFormat dmabuf_formats[] = {
@@ -110,6 +111,8 @@ static const wl_DmabufVideoFormat dmabuf_formats[] = {
   {DRM_FORMAT_RGB565, GST_VIDEO_FORMAT_RGB16},
   {DRM_FORMAT_YUYV, GST_VIDEO_FORMAT_YUY2},
   {DRM_FORMAT_NV12, GST_VIDEO_FORMAT_NV12},
+  {0x50000032, GST_VIDEO_FORMAT_P010_10LE},
+  {0x41323151, GST_VIDEO_FORMAT_NV12_10LE32},
 };
 
 enum wl_shm_format
