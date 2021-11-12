@@ -176,6 +176,7 @@ gst_wayland_pool_init (GstWaylandPool * pool)
 #define DATASZ_OF_QVMETA(vmeta)	(unsigned int)((vmeta)->offset[3])
 #define FD_OF_QVMETA(vmeta)		(int)((vmeta)->stride[2])
 #define METAFD_OF_QVMETA(vmeta)	(int)((vmeta)->stride[3])
+#define KEY_CYCLE 3
 
 static GstVideoMeta* gst_wayland_sink_read_QVMeta(GstWaylandSink *sink, GstBuffer * buf) {
   GstVideoMeta* meta = gst_buffer_get_video_meta(buf);
@@ -825,7 +826,7 @@ gst_wayland_sink_create_wl_buffer(GstWaylandSink *sink, GstWlBuffer *self,
       EGL_DMA_BUF_PLANE0_PITCH_EXT, 0,
       EGL_NONE};
 
-    g_warn_if_fail( (fmt==GST_VIDEO_FORMAT_RGBA||fmt==GST_VIDEO_FORMAT_RGBA_UBWC||fmt==GST_VIDEO_FORMAT_RGBx) && "fmt isn't GST RGBA/RGBA_UBWC/RGBx, display probably has issue!" );
+    g_warn_if_fail( (fmt==GST_VIDEO_FORMAT_RGBA||fmt==GST_VIDEO_FORMAT_RGBx) && "fmt isn't GST RGBA/RGBx, display probably has issue!" );
 
     attribs[1]  = w;
     attribs[3]  = h;
@@ -837,7 +838,7 @@ gst_wayland_sink_create_wl_buffer(GstWaylandSink *sink, GstWlBuffer *self,
     memcpy(attr, attribs, sizeof(attribs));
   }
 
-  GST_DEBUG_OBJECT(sink, "create wl buffer from elg :%p fd %d size %d, w h %d %d",
+  GST_DEBUG_OBJECT(sink, "create wl buffer from egl :%p fd %d size %d, w h %d %d",
     sink->egldpy,FD_OF_QVMETA(QVMeta),DATASZ_OF_QVMETA(QVMeta),w,h);
 
   eglimg = sink->eglCreateImage(sink->egldpy, EGL_NO_CONTEXT, EGL_LINUX_DMA_BUF_EXT, NULL, attr);
@@ -978,13 +979,13 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
   GstMemory *memory = NULL;
   struct wl_buffer *wbuf = NULL;
   GstWlBuffer *gstwlbuf = NULL;
-  gint64 key = 0;
+  static gint64 key = 0;
   GstFlowReturn ret = GST_FLOW_OK;
   GstVideoMeta* QVMeta = NULL;
 
   g_mutex_lock (&sink->render_lock);
 
-  GST_LOG_OBJECT (sink, "render buffer %p", buffer);
+  GST_LOG_OBJECT (sink, "render buffer %p key:%ld", buffer, key);
 
   if (G_UNLIKELY (!sink->window)) {
     /* ask for window handle. Unlock render_lock while doing that because
@@ -1070,7 +1071,6 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
     if (memory)
       gst_memory_unref (memory);
 
-    g_warn_if_fail(data_bak && "Only support gbm/ion buf with valid memory and data addr!");
     if (data_bak) {
       int need_remove_cnt = 1;
       key = (gint64)data_bak;
@@ -1085,6 +1085,12 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
       if (need_remove_cnt > 0 && sink->buffer_table_has_old) {
         sink->buffer_table_has_old = (0 == g_hash_table_foreach_remove(sink->buffer_table, _remove_old_n, &need_remove_cnt)) ? FALSE : TRUE;
       }
+    } else {
+      /* Add a key circle to make wayland buffer release later.
+       * When the same key is inserted into the hash table,
+       * related wayland buffer will be released.
+       */
+      key = (key + 1) % KEY_CYCLE;
     }
 
     /* it would be better to just initiate ops once at global resource
