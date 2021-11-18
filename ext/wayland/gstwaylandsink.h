@@ -80,7 +80,7 @@ struct _GstWaylandSink
   GstBuffer *last_buffer;
   gboolean buffer_table_has_old;
   int shm_support_nv12;
-  gboolean not_chkplatform;
+  int protocol_strategy;
 };
 
 struct _GstWaylandSinkClass
