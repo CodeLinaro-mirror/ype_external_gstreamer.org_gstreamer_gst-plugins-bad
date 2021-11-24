@@ -48,6 +48,7 @@ struct _GstWlBuffer
   gboolean used_by_compositor;
 
   guint8 *data;
+  gboolean old_config;
 };
 
 struct _GstWlBufferClass

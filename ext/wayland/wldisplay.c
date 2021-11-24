@@ -52,7 +52,7 @@ gst_wl_display_init (GstWlDisplay * self)
   g_mutex_init (&self->buffers_mutex);
 }
 
-void
+static void
 gst_wl_ref_wl_buffer (gpointer key, gpointer value, gpointer user_data)
 {
   g_object_ref (value);
