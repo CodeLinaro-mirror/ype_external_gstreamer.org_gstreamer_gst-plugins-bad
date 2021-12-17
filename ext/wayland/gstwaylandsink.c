@@ -905,7 +905,8 @@ gst_wayland_sink_create_wl_buffer_gbm (GstWaylandSink *sink,GstWlBuffer * self, 
     GST_DEBUG_OBJECT(self, "Fd : %d, Meta Fd : %d", FD_OF_QVMETA(QVMeta), METAFD_OF_QVMETA(QVMeta));
     guint32 format = gst_video_format_to_fourcc (sink->video_info.finfo->format);
     GST_DEBUG_OBJECT(self, "width: %d, height : %d",sink->video_info.width, sink->video_info.height);
-    gbm_buffer_params_create(params, FD_OF_QVMETA(QVMeta), METAFD_OF_QVMETA(QVMeta), sink->video_info.width, sink->video_info.height, format, GBM_BUFFER_PARAMS_FLAGS_Y_INVERT);
+    //discard GBM_BUFFER_PARAMS_FLAGS_Y_INVERT flag to reflect Y-invert refinement of gbm buffer protocol.
+    gbm_buffer_params_create(params, FD_OF_QVMETA(QVMeta), METAFD_OF_QVMETA(QVMeta), sink->video_info.width, sink->video_info.height, format, 0);
     GST_DEBUG_OBJECT(self, "waiting for callback from gbm_buffer_params_create()");
   }
   wl_display_roundtrip (sink->display->display);
