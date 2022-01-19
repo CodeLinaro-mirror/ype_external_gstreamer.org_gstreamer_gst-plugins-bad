@@ -612,6 +612,7 @@ gst_wayland_sink_get_caps (GstBaseSink * bsink, GstCaps * filter)
     }
 
     // Add P010_10LE format string, just a workaround
+    if (gst_video_format_to_wl_dmabuf_format (GST_VIDEO_FORMAT_P010_10LE) != (guint) - 1)
     {
       g_value_init (&value, G_TYPE_STRING);
       g_value_set_static_string (&value,
@@ -621,6 +622,7 @@ gst_wayland_sink_get_caps (GstBaseSink * bsink, GstCaps * filter)
     }
 
     // Add NV12_10LE32 format string, just a workaround
+    if (gst_video_format_to_wl_dmabuf_format (GST_VIDEO_FORMAT_NV12_10LE32) != (guint) - 1)
     {
       g_value_init (&value, G_TYPE_STRING);
       g_value_set_static_string (&value,
@@ -647,7 +649,7 @@ gst_wayland_sink_get_caps (GstBaseSink * bsink, GstCaps * filter)
     g_value_set_static_string (&val1, "linear");
     gst_value_list_append_value (&compressions, &val1);
 
-    if(ubwc_status && !sink->disable_ubwc) {
+    if (ubwc_status && !sink->disable_ubwc && (gst_video_format_to_wl_dmabuf_format (GST_VIDEO_FORMAT_NV12_10LE32) != (guint) - 1))  {
       g_value_set_static_string (&val1, "ubwc");
       gst_value_list_append_value (&compressions, &val1);
     }
@@ -839,11 +841,11 @@ gst_wayland_sink_create_wl_buffer(GstWaylandSink *sink, GstWlBuffer *self,
   h = sink->video_info.height;
   fmt = GST_VIDEO_INFO_FORMAT(&sink->video_info);
 
-  if(fmt == GST_VIDEO_FORMAT_NV12) {
+  if (fmt == GST_VIDEO_FORMAT_NV12 || fmt == GST_VIDEO_FORMAT_P010_10LE || fmt == GST_VIDEO_FORMAT_NV12_10LE32) {
     EGLint attribs[] = {
       EGL_WIDTH, 0,
       EGL_HEIGHT, 0,
-      EGL_LINUX_DRM_FOURCC_EXT, DRM_FORMAT_NV12,
+      EGL_LINUX_DRM_FOURCC_EXT, gst_video_format_to_wl_dmabuf_format (fmt),
       EGL_DMA_BUF_PLANE0_FD_EXT, 0,
       EGL_DMA_BUF_PLANE0_OFFSET_EXT, 0,
       EGL_DMA_BUF_PLANE1_FD_EXT, 0,
@@ -857,7 +859,7 @@ gst_wayland_sink_create_wl_buffer(GstWaylandSink *sink, GstWlBuffer *self,
     attribs[11] = FD_OF_QVMETA(QVMeta);
     attribs[13] = QVMeta->offset[1];
     memcpy(attr, attribs, sizeof(attribs));
-  }else{
+  } else {
     EGLint attribs[] = {
       EGL_WIDTH, 0,
       EGL_HEIGHT, 0,
