@@ -176,6 +176,7 @@ gst_wayland_pool_init (GstWaylandPool * pool)
 #define DATASZ_OF_QVMETA(vmeta)	(unsigned int)((vmeta)->offset[3])
 #define FD_OF_QVMETA(vmeta)		(int)((vmeta)->stride[2])
 #define METAFD_OF_QVMETA(vmeta)	(int)((vmeta)->stride[3])
+#define KEY_CYCLE 3
 
 static GstVideoMeta* gst_wayland_sink_read_QVMeta(GstWaylandSink *sink, GstBuffer * buf) {
   GstVideoMeta* meta = gst_buffer_get_video_meta(buf);
@@ -904,7 +905,8 @@ gst_wayland_sink_create_wl_buffer_gbm (GstWaylandSink *sink,GstWlBuffer * self, 
     GST_DEBUG_OBJECT(self, "Fd : %d, Meta Fd : %d", FD_OF_QVMETA(QVMeta), METAFD_OF_QVMETA(QVMeta));
     guint32 format = gst_video_format_to_fourcc (sink->video_info.finfo->format);
     GST_DEBUG_OBJECT(self, "width: %d, height : %d",sink->video_info.width, sink->video_info.height);
-    gbm_buffer_params_create(params, FD_OF_QVMETA(QVMeta), METAFD_OF_QVMETA(QVMeta), sink->video_info.width, sink->video_info.height, format, GBM_BUFFER_PARAMS_FLAGS_Y_INVERT);
+    //discard GBM_BUFFER_PARAMS_FLAGS_Y_INVERT flag to reflect Y-invert refinement of gbm buffer protocol.
+    gbm_buffer_params_create(params, FD_OF_QVMETA(QVMeta), METAFD_OF_QVMETA(QVMeta), sink->video_info.width, sink->video_info.height, format, 0);
     GST_DEBUG_OBJECT(self, "waiting for callback from gbm_buffer_params_create()");
   }
   wl_display_roundtrip (sink->display->display);
@@ -978,13 +980,13 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
   GstMemory *memory = NULL;
   struct wl_buffer *wbuf = NULL;
   GstWlBuffer *gstwlbuf = NULL;
-  gint64 key = 0;
+  static gint64 key = 0;
   GstFlowReturn ret = GST_FLOW_OK;
   GstVideoMeta* QVMeta = NULL;
 
   g_mutex_lock (&sink->render_lock);
 
-  GST_LOG_OBJECT (sink, "render buffer %p", buffer);
+  GST_LOG_OBJECT (sink, "render buffer %p key:%ld", buffer, key);
 
   if (G_UNLIKELY (!sink->window)) {
     /* ask for window handle. Unlock render_lock while doing that because
@@ -1070,7 +1072,6 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
     if (memory)
       gst_memory_unref (memory);
 
-    g_warn_if_fail(data_bak && "Only support gbm/ion buf with valid memory and data addr!");
     if (data_bak) {
       int need_remove_cnt = 1;
       key = (gint64)data_bak;
@@ -1085,6 +1086,12 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
       if (need_remove_cnt > 0 && sink->buffer_table_has_old) {
         sink->buffer_table_has_old = (0 == g_hash_table_foreach_remove(sink->buffer_table, _remove_old_n, &need_remove_cnt)) ? FALSE : TRUE;
       }
+    } else {
+      /* Add a key circle to make wayland buffer release later.
+       * When the same key is inserted into the hash table,
+       * related wayland buffer will be released.
+       */
+      key = (key + 1) % KEY_CYCLE;
     }
 
     /* it would be better to just initiate ops once at global resource
