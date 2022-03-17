@@ -1062,18 +1062,6 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
     if (memory)
       gst_memory_unref (memory);
 
-    /* Difference bwteen omx and codec2 decoder as upstream component:
-     *
-     * 1.data_bak can be null if upstream is codec2 decoder. In this case upstream can
-     * pass gstbuffer without virtual address. The memory is used here to generate a
-     * unique key for each buffer for storing each pair of gst/wl buffers, which is not
-     * needed for codec2 case.
-     *
-     * 2.Output of codec2 decoder will be reallocated for each frame, we need to create
-     * new wlbuffer accordingly. And the key for each wlbuffer is set to zero by default.
-     * So when we instert a new wlbuffer into the hash table, the previous wlbuffer with
-     * same key(zero) will be released.
-     * */
     if (data_bak) {
       int need_remove_cnt = 1;
       key = (gint64)data_bak;

@@ -175,15 +175,6 @@ eglbuffer_release (void *data, struct wl_buffer *wl_buffer)
 static const struct wl_buffer_listener eglbuffer_listener = {
   eglbuffer_release
 };
-static void
-eglgstbuffer_disposed (GstWlBuffer * self)
-{
-  g_assert (!self->used_by_compositor);
-  self->gstbuffer = NULL;
-
-  GST_TRACE_OBJECT (self, "eglowning GstBuffer was finalized");
-
-}
 
 void
 gst_buffer_add_eglwl_buffer (GstBuffer * gstbuffer,
@@ -197,7 +188,7 @@ gst_buffer_add_eglwl_buffer (GstBuffer * gstbuffer,
   wl_buffer_add_listener (self->wlbuffer, &eglbuffer_listener, self);
 
   gst_mini_object_set_qdata ((GstMiniObject *) gstbuffer,
-      gst_wl_buffer_qdata_quark (), self, (GDestroyNotify) eglgstbuffer_disposed);
+      gst_wl_buffer_qdata_quark (), self, NULL);
 }
 
 void
@@ -208,7 +199,7 @@ gst_buffer_set_eglwl_buffer (GstWlBuffer *self,GstBuffer * gstbuffer)
   wl_buffer_set_user_data(self->wlbuffer, self);
 
   gst_mini_object_set_qdata ((GstMiniObject *) self->gstbuffer,
-      gst_wl_buffer_qdata_quark (), self, (GDestroyNotify) eglgstbuffer_disposed);
+      gst_wl_buffer_qdata_quark (), self, NULL);
 
 }
 
