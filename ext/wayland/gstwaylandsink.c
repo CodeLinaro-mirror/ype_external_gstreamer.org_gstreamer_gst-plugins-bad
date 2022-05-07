@@ -73,7 +73,7 @@ enum
   PROP_PROTOCOL_STRATEGY,
 };
 
-#define PROP_PROTOCOL_STRATEGY_DEFAULT_VALUE (0)
+#define PROP_PROTOCOL_STRATEGY_DEFAULT_VALUE (1)
 
 GST_DEBUG_CATEGORY (gstwayland_debug);
 #define GST_CAT_DEFAULT gstwayland_debug
@@ -1125,10 +1125,8 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
     goto render;	//latter code is original open source logic for open source community decoder, should skip them by "goto render"
   }
 
-  if (sink->shm_support_nv12 == 0 && GST_VIDEO_INFO_FORMAT (&sink->video_info) == GST_VIDEO_FORMAT_NV12) {
-    //shm not support nv12, that nv12 is force added for fd meta mode,
-    //however, QVMeta not enabled for this gstbuf, then, display probably fail
-    g_warn_if_fail(FALSE && "Frame is NV12 and not from HW, probably couldn't display as shm not support NV12!");
+  if (sink->shm_support_nv12 == 0 && !adopt_dma_protocol && GST_VIDEO_INFO_FORMAT (&sink->video_info) == GST_VIDEO_FORMAT_NV12) {
+    g_warn_if_fail(FALSE && "Frame is NV12 and is not from HW, probably couldn't display as shm not support NV12!");
   }
 
   /* update video info from video meta */
