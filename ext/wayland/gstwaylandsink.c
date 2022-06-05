@@ -180,13 +180,14 @@ gst_wayland_pool_init (GstWaylandPool * pool)
 #define FD_OF_QVMETA(vmeta)		(int)((vmeta)->stride[2])
 #define METAFD_OF_QVMETA(vmeta)	(int)((vmeta)->stride[3])
 
-static GstVideoMeta* gst_wayland_sink_read_QVMeta(GstWaylandSink *sink, GstBuffer * buf) {
+static GstVideoMeta* gst_wayland_sink_read_QVMeta(GstWaylandSink *sink, GstBuffer * buf, GstVideoMeta** pVMeta) {
   GstVideoMeta* meta = gst_buffer_get_video_meta(buf);
+  *pVMeta = meta;
   if (meta && meta->n_planes <= 2 && SIG_OF_QVMETA(meta) == GST_MAKE_FOURCC('Q','a','U','T')) {//GST_MAKE_FOURCC('Q','a','U','T') is a signature
     GST_INFO_OBJECT(sink, "found QVMeta signature, fd %d, meta fd %d, size %d", FD_OF_QVMETA(meta), METAFD_OF_QVMETA(meta), DATASZ_OF_QVMETA(meta));
     return meta;
   }
-  GST_INFO_OBJECT(sink, "Unable to read QVMeta from buffer %p.", buf);
+  GST_INFO_OBJECT(sink, "Unable to read QVMeta from buffer %p, read common vmeta %p", buf, meta);
   return NULL;
 }
 
@@ -1040,10 +1041,18 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
     goto render;
   }
 
-  gboolean adopt_dma_protocol = (sink->protocol_strategy != 2) && (sink->shm_support_nv12 == 1 || sink->protocol_strategy == 1) && gst_buffer_n_memory (buffer) && gst_is_dmabuf_memory (gst_buffer_peek_memory (buffer, 0));
-  GST_LOG_OBJECT (sink, "adopt_dma_protocol: %s, shm_support_nv12: %d, protocol_strategy: %d", adopt_dma_protocol?"true":"false", sink->shm_support_nv12, sink->protocol_strategy);
-  QVMeta = gst_wayland_sink_read_QVMeta(sink, buffer);
-  if (G_LIKELY(QVMeta) && ! adopt_dma_protocol) {
+  gboolean is_dmabuf = gst_buffer_n_memory (buffer) && gst_is_dmabuf_memory (memory=gst_buffer_peek_memory (buffer, 0));
+  gboolean adopt_dma_protocol = (sink->protocol_strategy != 2) && (sink->shm_support_nv12 == 1 || sink->protocol_strategy == 1) && is_dmabuf;
+  GST_LOG_OBJECT (sink, "adopt_dma_protocol: %s, shm_support_nv12: %d, protocol_strategy: %d, is_dmabuf %s(%p)", adopt_dma_protocol?"Y":"N", sink->shm_support_nv12, sink->protocol_strategy, is_dmabuf?"Y":"N", memory);
+  QVMeta = gst_wayland_sink_read_QVMeta(sink, buffer, &vmeta);
+  if (is_dmabuf && vmeta && !QVMeta) {
+    //Some qcom plugin is removing "QaUT" specific GstVideoMeta(but common GstVideoMeta always used), just use dmabuf fd to transmit buffer pixel data fd.
+    QVMeta = vmeta;
+    QVMeta->offset[3] = 1111;//a dummy value
+    QVMeta->stride[2] = gst_dmabuf_memory_get_fd(memory);
+    QVMeta->stride[3] = 9999;//a dummy value
+  }
+  if (!adopt_dma_protocol && QVMeta) {
     wlbuf_ops wlbufops;
     guint8* data_bak = NULL;
 
