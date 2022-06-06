@@ -863,21 +863,17 @@ gst_wayland_sink_create_wl_buffer(GstWaylandSink *sink, GstWlBuffer *self,
     EGLint attribs[] = {
       EGL_WIDTH, 0,
       EGL_HEIGHT, 0,
-      EGL_LINUX_DRM_FOURCC_EXT, DRM_FORMAT_ABGR8888,
+      EGL_LINUX_DRM_FOURCC_EXT, gst_video_format_to_wl_dmabuf_format (fmt),
       EGL_DMA_BUF_PLANE0_FD_EXT, 0,
       EGL_DMA_BUF_PLANE0_OFFSET_EXT, 0,
       EGL_DMA_BUF_PLANE0_PITCH_EXT, 0,
       EGL_NONE};
 
-    g_warn_if_fail( (fmt==GST_VIDEO_FORMAT_RGBA||fmt==GST_VIDEO_FORMAT_RGBx) && "fmt isn't GST RGBA/RGBx, display probably has issue!" );
 
     attribs[1]  = w;
     attribs[3]  = h;
     attribs[7]  = FD_OF_QVMETA(QVMeta);
     attribs[11] = QVMeta->stride[0];
-    //!!! Current VPU/qvconv's stride is calcuated as align128(w*4), however, egl calculate stride as 4*align64(w).
-    //!!! Then, if w isn't 64 aligned, display mess
-    g_warn_if_fail( 0==(w&63) && "rgbx frame's width isn't 64 aligned, display probably mess!");
     memcpy(attr, attribs, sizeof(attribs));
   }
 
