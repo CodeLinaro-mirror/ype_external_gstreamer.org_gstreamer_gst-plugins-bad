@@ -723,9 +723,20 @@ gst_wayland_sink_set_caps (GstBaseSink * bsink, GstCaps * caps)
       GST_CAPS_FEATURE_MEMORY_DMABUF);
 
   /* validate the format base on the memory type. */
-  if (use_dmabuf || sink->display->dmabuf_formats->len) {//judge len is just a workaround
+  if (use_dmabuf) {
     if (!gst_wl_display_check_format_for_dmabuf (sink->display, format))
       goto unsupported_format;
+  } else if (sink->display->dmabuf_formats->len) {
+    //Judging dmabuf support format list len is just a workaround. For v4l2src, it doesn't declare memory:DMABuf on caps, but it could be gstbuf DMABuf indeed.
+    //Therefore, need to check dmabuf support list at first.
+    GST_INFO_OBJECT (sink, "display has dmabuf support, will check dmabuf list for fmt %d", format);
+    if (!gst_wl_display_check_format_for_dmabuf (sink->display, format)) {
+      //Since not memory:DMABuf caps case, still need to check shm format support list
+      GST_INFO_OBJECT (sink, "display has dmabuf support, still will check shm list for fmt %d", format);
+      if (!gst_wl_display_check_format_for_shm (sink->display, format)) {
+        goto unsupported_format;
+      }
+    }
   } else if (!gst_wl_display_check_format_for_shm (sink->display, format)) {
     if (sink->shm_support_nv12 == 0 && (format==GST_VIDEO_FORMAT_NV12)) {
       GST_INFO_OBJECT (sink, "SHM declare not support NV12/UBWC, ignore that declaration, still allow fmt %d", format);
