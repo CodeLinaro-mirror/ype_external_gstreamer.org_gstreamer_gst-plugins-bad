@@ -627,7 +627,7 @@ gst_wayland_sink_get_caps (GstBaseSink * bsink, GstCaps * filter)
       g_value_init (&value, G_TYPE_STRING);
       g_value_set_static_string (&value,
               gst_video_format_to_string (GST_VIDEO_FORMAT_NV12_10LE32));
-      GST_INFO_OBJECT(sink, "Force append P010_10LE support declaration in shm support list!");
+      GST_INFO_OBJECT(sink, "Force append NV12_10LE32 support declaration in shm support list!");
       gst_value_list_append_and_take_value (&shm_list, &value);
     }
 
