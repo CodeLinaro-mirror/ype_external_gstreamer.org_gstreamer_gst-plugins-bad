@@ -180,13 +180,14 @@ gst_wayland_pool_init (GstWaylandPool * pool)
 #define FD_OF_QVMETA(vmeta)		(int)((vmeta)->stride[2])
 #define METAFD_OF_QVMETA(vmeta)	(int)((vmeta)->stride[3])
 
-static GstVideoMeta* gst_wayland_sink_read_QVMeta(GstWaylandSink *sink, GstBuffer * buf) {
+static GstVideoMeta* gst_wayland_sink_read_QVMeta(GstWaylandSink *sink, GstBuffer * buf, GstVideoMeta** pVMeta) {
   GstVideoMeta* meta = gst_buffer_get_video_meta(buf);
+  *pVMeta = meta;
   if (meta && meta->n_planes <= 2 && SIG_OF_QVMETA(meta) == GST_MAKE_FOURCC('Q','a','U','T')) {//GST_MAKE_FOURCC('Q','a','U','T') is a signature
     GST_INFO_OBJECT(sink, "found QVMeta signature, fd %d, meta fd %d, size %d", FD_OF_QVMETA(meta), METAFD_OF_QVMETA(meta), DATASZ_OF_QVMETA(meta));
     return meta;
   }
-  GST_INFO_OBJECT(sink, "Unable to read QVMeta from buffer %p.", buf);
+  GST_INFO_OBJECT(sink, "Unable to read QVMeta from buffer %p, read common vmeta %p", buf, meta);
   return NULL;
 }
 
@@ -626,7 +627,7 @@ gst_wayland_sink_get_caps (GstBaseSink * bsink, GstCaps * filter)
       g_value_init (&value, G_TYPE_STRING);
       g_value_set_static_string (&value,
               gst_video_format_to_string (GST_VIDEO_FORMAT_NV12_10LE32));
-      GST_INFO_OBJECT(sink, "Force append P010_10LE support declaration in shm support list!");
+      GST_INFO_OBJECT(sink, "Force append NV12_10LE32 support declaration in shm support list!");
       gst_value_list_append_and_take_value (&shm_list, &value);
     }
 
@@ -722,9 +723,20 @@ gst_wayland_sink_set_caps (GstBaseSink * bsink, GstCaps * caps)
       GST_CAPS_FEATURE_MEMORY_DMABUF);
 
   /* validate the format base on the memory type. */
-  if (use_dmabuf || sink->display->dmabuf_formats->len) {//judge len is just a workaround
+  if (use_dmabuf) {
     if (!gst_wl_display_check_format_for_dmabuf (sink->display, format))
       goto unsupported_format;
+  } else if (sink->display->dmabuf_formats->len) {
+    //Judging dmabuf support format list len is just a workaround. For v4l2src, it doesn't declare memory:DMABuf on caps, but it could be gstbuf DMABuf indeed.
+    //Therefore, need to check dmabuf support list at first.
+    GST_INFO_OBJECT (sink, "display has dmabuf support, will check dmabuf list for fmt %d", format);
+    if (!gst_wl_display_check_format_for_dmabuf (sink->display, format)) {
+      //Since not memory:DMABuf caps case, still need to check shm format support list
+      GST_INFO_OBJECT (sink, "display has dmabuf support, still will check shm list for fmt %d", format);
+      if (!gst_wl_display_check_format_for_shm (sink->display, format)) {
+        goto unsupported_format;
+      }
+    }
   } else if (!gst_wl_display_check_format_for_shm (sink->display, format)) {
     if (sink->shm_support_nv12 == 0 && (format==GST_VIDEO_FORMAT_NV12)) {
       GST_INFO_OBJECT (sink, "SHM declare not support NV12/UBWC, ignore that declaration, still allow fmt %d", format);
@@ -862,21 +874,17 @@ gst_wayland_sink_create_wl_buffer(GstWaylandSink *sink, GstWlBuffer *self,
     EGLint attribs[] = {
       EGL_WIDTH, 0,
       EGL_HEIGHT, 0,
-      EGL_LINUX_DRM_FOURCC_EXT, DRM_FORMAT_ABGR8888,
+      EGL_LINUX_DRM_FOURCC_EXT, gst_video_format_to_wl_dmabuf_format (fmt),
       EGL_DMA_BUF_PLANE0_FD_EXT, 0,
       EGL_DMA_BUF_PLANE0_OFFSET_EXT, 0,
       EGL_DMA_BUF_PLANE0_PITCH_EXT, 0,
       EGL_NONE};
 
-    g_warn_if_fail( (fmt==GST_VIDEO_FORMAT_RGBA||fmt==GST_VIDEO_FORMAT_RGBx) && "fmt isn't GST RGBA/RGBx, display probably has issue!" );
 
     attribs[1]  = w;
     attribs[3]  = h;
     attribs[7]  = FD_OF_QVMETA(QVMeta);
     attribs[11] = QVMeta->stride[0];
-    //!!! Current VPU/qvconv's stride is calcuated as align128(w*4), however, egl calculate stride as 4*align64(w).
-    //!!! Then, if w isn't 64 aligned, display mess
-    g_warn_if_fail( 0==(w&63) && "rgbx frame's width isn't 64 aligned, display probably mess!");
     memcpy(attr, attribs, sizeof(attribs));
   }
 
@@ -1040,10 +1048,18 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
     goto render;
   }
 
-  gboolean adopt_dma_protocol = (sink->protocol_strategy != 2) && (sink->shm_support_nv12 == 1 || sink->protocol_strategy == 1) && gst_buffer_n_memory (buffer) && gst_is_dmabuf_memory (gst_buffer_peek_memory (buffer, 0));
-  GST_LOG_OBJECT (sink, "adopt_dma_protocol: %s, shm_support_nv12: %d, protocol_strategy: %d", adopt_dma_protocol?"true":"false", sink->shm_support_nv12, sink->protocol_strategy);
-  QVMeta = gst_wayland_sink_read_QVMeta(sink, buffer);
-  if (G_LIKELY(QVMeta) && ! adopt_dma_protocol) {
+  gboolean is_dmabuf = gst_buffer_n_memory (buffer) && gst_is_dmabuf_memory (memory=gst_buffer_peek_memory (buffer, 0));
+  gboolean adopt_dma_protocol = (sink->protocol_strategy != 2) && (sink->shm_support_nv12 == 1 || sink->protocol_strategy == 1) && is_dmabuf;
+  GST_LOG_OBJECT (sink, "adopt_dma_protocol: %s, shm_support_nv12: %d, protocol_strategy: %d, is_dmabuf %s(%p)", adopt_dma_protocol?"Y":"N", sink->shm_support_nv12, sink->protocol_strategy, is_dmabuf?"Y":"N", memory);
+  QVMeta = gst_wayland_sink_read_QVMeta(sink, buffer, &vmeta);
+  if (is_dmabuf && vmeta && !QVMeta) {
+    //Some qcom plugin is removing "QaUT" specific GstVideoMeta(but common GstVideoMeta always used), just use dmabuf fd to transmit buffer pixel data fd.
+    QVMeta = vmeta;
+    QVMeta->offset[3] = 1111;//a dummy value
+    QVMeta->stride[2] = gst_dmabuf_memory_get_fd(memory);
+    QVMeta->stride[3] = 9999;//a dummy value
+  }
+  if (!adopt_dma_protocol && QVMeta) {
     wlbuf_ops wlbufops;
     guint8* data_bak = NULL;
 
