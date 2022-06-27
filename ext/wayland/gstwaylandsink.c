@@ -1480,7 +1480,7 @@ plugin_init (GstPlugin * plugin)
 
   gst_wl_shm_allocator_register ();
 
-  return gst_element_register (plugin, "waylandsink", GST_RANK_MARGINAL,
+  return gst_element_register (plugin, "waylandsink", GST_RANK_MARGINAL + 1,
       GST_TYPE_WAYLAND_SINK);
 }
 
