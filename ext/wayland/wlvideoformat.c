@@ -112,6 +112,7 @@ static const wl_DmabufVideoFormat dmabuf_formats[] = {
   {DRM_FORMAT_YUYV, GST_VIDEO_FORMAT_YUY2},
   {DRM_FORMAT_NV12, GST_VIDEO_FORMAT_NV12},
   {DRM_FORMAT_P010, GST_VIDEO_FORMAT_P010_10LE},
+  {GST_MAKE_FOURCC('Q','1','2','A'), GST_VIDEO_FORMAT_NV12_10LE32},
 };
 
 enum wl_shm_format
