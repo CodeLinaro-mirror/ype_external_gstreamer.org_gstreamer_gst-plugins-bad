@@ -141,35 +141,8 @@ dmabuf_format (void *data, struct zwp_linux_dmabuf_v1 *zwp_linux_dmabuf,
     g_array_append_val (self->dmabuf_formats, format);
 }
 
-static void
-dmabuf_modifier(void *data, struct zwp_linux_dmabuf_v1 *zwp_linux_dmabuf_v1, uint32_t format, uint32_t modifier_hi, uint32_t modifier_lo)
-{
-
-  GstWlDisplay *self = data;
-  guint64 modifier = ((uint64_t) modifier_hi << 32) | modifier_lo;
-  GST_INFO("dmabuf_modifier format %d modifier 0x%llx", format, modifier);
-  switch (format) {
-  case DRM_FORMAT_XRGB8888:
-    break;
-  case DRM_FORMAT_NV12:
-    switch (modifier) {
-    case DRM_FORMAT_MOD_SAMSUNG_64_32_TILE:
-    case DRM_FORMAT_MOD_LINEAR:
-      break;
-    case DRM_FORMAT_MOD_QCOM_COMPRESSED:
-      self->nv12_modifier =  modifier;
-      break;
-  }
-  default:
-    break;
-  }
-  if (gst_wl_dmabuf_format_to_video_format (format) != GST_VIDEO_FORMAT_UNKNOWN)
-    g_array_append_val (self->dmabuf_formats, format);
-}
-
 static const struct zwp_linux_dmabuf_v1_listener dmabuf_listener = {
   dmabuf_format,
-  dmabuf_modifier,
 };
 
 gboolean
@@ -256,8 +229,7 @@ registry_handle_global (void *data, struct wl_registry *registry,
         wl_registry_bind (registry, id, &wp_viewporter_interface, 1);
   } else if (g_strcmp0 (interface, "zwp_linux_dmabuf_v1") == 0) {
     self->dmabuf =
-        wl_registry_bind (registry, id, &zwp_linux_dmabuf_v1_interface,
-        version >= 3 ? 3 : 1 );
+        wl_registry_bind (registry, id, &zwp_linux_dmabuf_v1_interface, 1);
     zwp_linux_dmabuf_v1_add_listener (self->dmabuf, &dmabuf_listener, self);
   }
 }
@@ -330,21 +302,18 @@ gst_wl_display_new_existing (struct wl_display * display,
   g_return_val_if_fail (display != NULL, NULL);
 
   self = g_object_new (GST_TYPE_WL_DISPLAY, NULL);
-  g_return_val_if_fail (self != NULL, NULL);
   self->display = display;
   self->display_wrapper = wl_proxy_create_wrapper (display);
   self->own_display = take_ownership;
 
   self->queue = wl_display_create_queue (self->display);
-  if (self->display_wrapper && self->queue) {
-    wl_proxy_set_queue ((struct wl_proxy *) self->display_wrapper, self->queue);
-    self->registry = wl_display_get_registry (self->display_wrapper);
-  }
+  wl_proxy_set_queue ((struct wl_proxy *) self->display_wrapper, self->queue);
+  self->registry = wl_display_get_registry (self->display_wrapper);
   wl_registry_add_listener (self->registry, &registry_listener, self);
 
   /* we need exactly 2 roundtrips to discover global objects and their state */
   for (i = 0; i < 2; i++) {
-    if (self->queue && wl_display_roundtrip_queue (self->display, self->queue) < 0) {
+    if (wl_display_roundtrip_queue (self->display, self->queue) < 0) {
       *error = g_error_new (g_quark_from_static_string ("GstWlDisplay"), 0,
           "Error communicating with the wayland display");
       g_object_unref (self);
@@ -385,7 +354,7 @@ gst_wl_display_new_existing (struct wl_display * display,
      * wl_shell, xdg_shell and zwp_fullscreen_shell are not used.
      * In this case is correct to continue.
      */
-    g_warning ("Could not bind to either wl_shell, xdg_wm_base, "
+    g_warning ("Could not bind to either wl_shell, xdg_wm_base or "
         "zwp_fullscreen_shell, video display may not work properly.");
   }
 

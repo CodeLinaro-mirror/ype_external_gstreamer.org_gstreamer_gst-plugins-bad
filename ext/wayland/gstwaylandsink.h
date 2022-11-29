@@ -25,12 +25,7 @@
 #include <gst/gst.h>
 #include <gst/video/video.h>
 
-#include <drm/drm_fourcc.h>
 #include <wayland-client.h>
-#include <wayland-egl.h>
-#include <EGL/egl.h>
-#include <EGL/eglext.h>
-#include <EGL/eglwaylandext.h>
 
 #include "wldisplay.h"
 #include "wlwindow.h"
@@ -62,25 +57,16 @@ struct _GstWaylandSink
   GstWlWindow *window;
   GstBufferPool *pool;
   gboolean use_dmabuf;
-  /* EGL */
-  EGLDisplay egldpy;
-  PFNEGLCREATEIMAGEKHRPROC eglCreateImage;
-  PFNEGLDESTROYIMAGEKHRPROC eglDestroyImage;
-  PFNEGLCREATEWAYLANDBUFFERFROMIMAGEWL eglCreateWaylandBufferFromImage;
-  GHashTable *buffer_table;
+
   gboolean video_info_changed;
   GstVideoInfo video_info;
   gboolean fullscreen;
 
   gchar *display_name;
-  gboolean disable_ubwc;
 
   gboolean redraw_pending;
   GMutex render_lock;
   GstBuffer *last_buffer;
-  gboolean buffer_table_has_old;
-  int shm_support_nv12;
-  int protocol_strategy;
 };
 
 struct _GstWaylandSinkClass

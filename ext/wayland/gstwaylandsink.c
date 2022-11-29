@@ -47,12 +47,6 @@
 #include "wlshmallocator.h"
 #include "wllinuxdmabuf.h"
 
-#include <stdlib.h>
-#include <string.h>
-#include <fcntl.h>
-#include <unistd.h>
-#include <sys/mman.h>
-
 #include <gst/wayland/wayland.h>
 #include <gst/video/videooverlay.h>
 
@@ -68,24 +62,16 @@ enum
 {
   PROP_0,
   PROP_DISPLAY,
-  PROP_FULLSCREEN,
-  PROP_DISABLE_UBWC,
-  PROP_PROTOCOL_STRATEGY,
+  PROP_FULLSCREEN
 };
-
-#define PROP_PROTOCOL_STRATEGY_DEFAULT_VALUE (1)
 
 GST_DEBUG_CATEGORY (gstwayland_debug);
 #define GST_CAT_DEFAULT gstwayland_debug
 
-
-#include <EGL/egl.h>
-#include <EGL/eglext.h>
-#include <drm/drm_fourcc.h>
 #define WL_VIDEO_FORMATS \
     "{ BGRx, BGRA, RGBx, xBGR, xRGB, RGBA, ABGR, ARGB, RGB, BGR, " \
     "RGB16, BGR16, YUY2, YVYU, UYVY, AYUV, NV12, NV21, NV16, " \
-    "YUV9, YVU9, Y41B, I420, YV12, Y42B, v308, P010_10LE, NV12_10LE32 }"
+    "YUV9, YVU9, Y41B, I420, YV12, Y42B, v308 }"
 
 static GstStaticPadTemplate sink_template = GST_STATIC_PAD_TEMPLATE ("sink",
     GST_PAD_SINK,
@@ -175,22 +161,6 @@ gst_wayland_pool_init (GstWaylandPool * pool)
 {
 }
 
-#define SIG_OF_QVMETA(vmeta)	(unsigned int)((vmeta)->offset[2])
-#define DATASZ_OF_QVMETA(vmeta)	(unsigned int)((vmeta)->offset[3])
-#define FD_OF_QVMETA(vmeta)		(int)((vmeta)->stride[2])
-#define METAFD_OF_QVMETA(vmeta)	(int)((vmeta)->stride[3])
-
-static GstVideoMeta* gst_wayland_sink_read_QVMeta(GstWaylandSink *sink, GstBuffer * buf, GstVideoMeta** pVMeta) {
-  GstVideoMeta* meta = gst_buffer_get_video_meta(buf);
-  *pVMeta = meta;
-  if (meta && meta->n_planes <= 2 && SIG_OF_QVMETA(meta) == GST_MAKE_FOURCC('Q','a','U','T')) {//GST_MAKE_FOURCC('Q','a','U','T') is a signature
-    GST_INFO_OBJECT(sink, "found QVMeta signature, fd %d, meta fd %d, size %d", FD_OF_QVMETA(meta), METAFD_OF_QVMETA(meta), DATASZ_OF_QVMETA(meta));
-    return meta;
-  }
-  GST_INFO_OBJECT(sink, "Unable to read QVMeta from buffer %p, read common vmeta %p", buf, meta);
-  return NULL;
-}
-
 static void
 gst_wayland_sink_class_init (GstWaylandSinkClass * klass)
 {
@@ -238,16 +208,6 @@ gst_wayland_sink_class_init (GstWaylandSinkClass * klass)
       g_param_spec_boolean ("fullscreen", "Fullscreen",
           "Whether the surface should be made fullscreen ", FALSE,
           G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
-
-  g_object_class_install_property (gobject_class, PROP_DISABLE_UBWC,
-      g_param_spec_boolean ("disable-ubwc", "Disable UBWC",
-          "Disable UBWC in the video sink",
-          FALSE, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
-
-  g_object_class_install_property (gobject_class, PROP_PROTOCOL_STRATEGY,
-      g_param_spec_int ("protocol-strategy", "wayland protocol strategy",
-          "Decide wayland protocol strategy. 0: decide by platform, 1: dma zwp protocol if gstbuf is DMABuf, 2: always eglimage path",
-          G_MININT, G_MAXINT, PROP_PROTOCOL_STRATEGY_DEFAULT_VALUE, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
 }
 
 static void
@@ -255,8 +215,6 @@ gst_wayland_sink_init (GstWaylandSink * sink)
 {
   g_mutex_init (&sink->display_lock);
   g_mutex_init (&sink->render_lock);
-  sink->shm_support_nv12 = 0;
-  sink->protocol_strategy = PROP_PROTOCOL_STRATEGY_DEFAULT_VALUE;
 }
 
 static void
@@ -288,16 +246,6 @@ gst_wayland_sink_get_property (GObject * object,
       g_value_set_boolean (value, sink->fullscreen);
       GST_OBJECT_UNLOCK (sink);
       break;
-    case PROP_DISABLE_UBWC:
-      GST_OBJECT_LOCK (sink);
-      g_value_set_boolean (value, sink->disable_ubwc);
-      GST_OBJECT_UNLOCK (sink);
-      break;
-    case PROP_PROTOCOL_STRATEGY:
-      GST_OBJECT_LOCK (sink);
-      g_value_set_int (value, sink->protocol_strategy);
-      GST_OBJECT_UNLOCK (sink);
-      break;
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
       break;
@@ -321,16 +269,6 @@ gst_wayland_sink_set_property (GObject * object,
       gst_wayland_sink_set_fullscreen (sink, g_value_get_boolean (value));
       GST_OBJECT_UNLOCK (sink);
       break;
-    case PROP_DISABLE_UBWC:
-      GST_OBJECT_LOCK (sink);
-      sink->disable_ubwc = g_value_get_boolean (value);
-      GST_OBJECT_UNLOCK (sink);
-      break;
-    case PROP_PROTOCOL_STRATEGY:
-      GST_OBJECT_LOCK (sink);
-      sink->protocol_strategy = g_value_get_int (value);
-      GST_OBJECT_UNLOCK (sink);
-      break;
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
       break;
@@ -346,10 +284,6 @@ gst_wayland_sink_finalize (GObject * object)
 
   if (sink->last_buffer)
     gst_buffer_unref (sink->last_buffer);
-  if (sink->buffer_table)
-    g_hash_table_destroy(sink->buffer_table);
-  if (sink->egldpy)
-    eglTerminate(sink->egldpy);
   if (sink->display)
     g_object_unref (sink->display);
   if (sink->window)
@@ -381,40 +315,6 @@ gst_wayland_sink_set_display_from_context (GstWaylandSink * sink,
         ("Could not set display handle"),
         ("Failed to use the external wayland display: '%s'", error->message));
     g_error_free (error);
-  }
-}
-
-static void
-gst_wayland_sink_setup_egl (GstWaylandSink * sink)
-{
-  if (sink->display) {
-    EGLDisplay egldpy;
-    int major = 0, minor = 0;
-    /* Setup EGL */
-    egldpy = eglGetDisplay(sink->display->display);
-    if (! eglInitialize(egldpy, &major, &minor)) {
-      sink->egldpy = EGL_NO_DISPLAY;
-      GST_ERROR_OBJECT(sink, "Failed to initialise EGLDisplay");
-      return;
-    }
-
-    sink->egldpy = egldpy;
-
-    sink->eglCreateImage =
-      (PFNEGLCREATEIMAGEKHRPROC)eglGetProcAddress("eglCreateImageKHR");
-    sink->eglDestroyImage =
-      (PFNEGLDESTROYIMAGEKHRPROC)eglGetProcAddress("eglDestroyImageKHR");
-    sink->eglCreateWaylandBufferFromImage =
-      (PFNEGLCREATEWAYLANDBUFFERFROMIMAGEWL)
-        eglGetProcAddress("eglCreateWaylandBufferFromImageWL");
-
-    if (sink->eglCreateImage == NULL || sink->eglDestroyImage == NULL) {
-      GST_ERROR_OBJECT(sink, "Failed to get EGL_KHR_image_base");
-    }
-
-    if (sink->eglCreateWaylandBufferFromImage == NULL) {
-      GST_ERROR_OBJECT(sink,"Failed to get EGL_WL_create_wayland_buffer_from_image");
-    }
   }
 }
 
@@ -464,7 +364,6 @@ gst_wayland_sink_find_display (GstWaylandSink * sink)
         }
       }
     }
-    gst_wayland_sink_setup_egl(sink);
   }
 
   g_mutex_unlock (&sink->display_lock);
@@ -516,13 +415,6 @@ gst_wayland_sink_change_state (GstElement * element, GstStateChange transition)
        * restarted (GstVideoOverlay behaves like that in other sinks)
        */
       if (sink->display && !sink->window) {     /* -> the window was toplevel */
-        /* MSM8996: Egldisplay should get destroyed before clearing the display
-         * object.
-         */
-        if (sink->egldpy) {
-          eglTerminate(sink->egldpy);
-          sink->egldpy = EGL_NO_DISPLAY;
-        }
         g_clear_object (&sink->display);
         g_mutex_lock (&sink->render_lock);
         sink->redraw_pending = FALSE;
@@ -579,13 +471,6 @@ gst_wayland_sink_get_caps (GstBaseSink * bsink, GstCaps * filter)
     GArray *formats;
     gint i;
     guint fmt;
-    gint ubwc_status = 1;//assume all SOC support ubwc, no need to call libgbm to query from HW
-    GValue val1 = { 0, };
-    GValue compressions = { 0, };
-
-    ubwc_status = sink->display->nv12_modifier & DRM_FORMAT_MOD_QCOM_COMPRESSED ? 1: 0;//consider whether display support ubwc
-    g_value_init (&compressions, GST_TYPE_LIST);
-    g_value_init (&val1, G_TYPE_STRING);
 
     g_value_init (&shm_list, GST_TYPE_LIST);
     g_value_init (&dmabuf_list, GST_TYPE_LIST);
@@ -595,39 +480,7 @@ gst_wayland_sink_get_caps (GstBaseSink * bsink, GstCaps * filter)
     for (i = 0; i < formats->len; i++) {
       g_value_init (&value, G_TYPE_STRING);
       fmt = g_array_index (formats, uint32_t, i);
-      if (fmt == WL_SHM_FORMAT_NV12) {
-        sink->shm_support_nv12 = 1;
-      }
       g_value_set_static_string (&value, gst_wl_shm_format_to_string (fmt));
-      gst_value_list_append_and_take_value (&shm_list, &value);
-    }
-
-    if (sink->shm_support_nv12 == 0) {
-      //force adding NV12 format string in waylandsink cap
-      g_value_init (&value, G_TYPE_STRING);
-      g_value_set_static_string (&value,
-              gst_video_format_to_string (GST_VIDEO_FORMAT_NV12));
-      GST_INFO_OBJECT(sink, "shm support list has no NV12, force to add it!");
-      gst_value_list_append_and_take_value (&shm_list, &value);
-    }
-
-    // Add P010_10LE format string, just a workaround
-    if (gst_video_format_to_wl_dmabuf_format (GST_VIDEO_FORMAT_P010_10LE) != (guint) - 1)
-    {
-      g_value_init (&value, G_TYPE_STRING);
-      g_value_set_static_string (&value,
-              gst_video_format_to_string (GST_VIDEO_FORMAT_P010_10LE));
-      GST_INFO_OBJECT(sink, "Force append P010_10LE support declaration in shm support list!");
-      gst_value_list_append_and_take_value (&shm_list, &value);
-    }
-
-    // Add NV12_10LE32 format string, just a workaround
-    if (gst_video_format_to_wl_dmabuf_format (GST_VIDEO_FORMAT_NV12_10LE32) != (guint) - 1)
-    {
-      g_value_init (&value, G_TYPE_STRING);
-      g_value_set_static_string (&value,
-              gst_video_format_to_string (GST_VIDEO_FORMAT_NV12_10LE32));
-      GST_INFO_OBJECT(sink, "Force append NV12_10LE32 support declaration in shm support list!");
       gst_value_list_append_and_take_value (&shm_list, &value);
     }
 
@@ -645,15 +498,6 @@ gst_wayland_sink_get_caps (GstBaseSink * bsink, GstCaps * filter)
 
     gst_structure_take_value (gst_caps_get_structure (caps, 1), "format",
         &dmabuf_list);
-
-    g_value_set_static_string (&val1, "linear");
-    gst_value_list_append_value (&compressions, &val1);
-
-    if (ubwc_status && !sink->disable_ubwc && (gst_video_format_to_wl_dmabuf_format (GST_VIDEO_FORMAT_NV12_10LE32) != (guint) - 1))  {
-      g_value_set_static_string (&val1, "ubwc");
-      gst_value_list_append_value (&compressions, &val1);
-    }
-    gst_structure_take_value (gst_caps_get_structure (caps, 1), "compression", &compressions);
 
     GST_DEBUG_OBJECT (sink, "display caps: %" GST_PTR_FORMAT, caps);
   }
@@ -726,22 +570,8 @@ gst_wayland_sink_set_caps (GstBaseSink * bsink, GstCaps * caps)
   if (use_dmabuf) {
     if (!gst_wl_display_check_format_for_dmabuf (sink->display, format))
       goto unsupported_format;
-  } else if (sink->display->dmabuf_formats->len) {
-    //Judging dmabuf support format list len is just a workaround. For v4l2src, it doesn't declare memory:DMABuf on caps, but it could be gstbuf DMABuf indeed.
-    //Therefore, need to check dmabuf support list at first.
-    GST_INFO_OBJECT (sink, "display has dmabuf support, will check dmabuf list for fmt %d", format);
-    if (!gst_wl_display_check_format_for_dmabuf (sink->display, format)) {
-      //Since not memory:DMABuf caps case, still need to check shm format support list
-      GST_INFO_OBJECT (sink, "display has dmabuf support, still will check shm list for fmt %d", format);
-      if (!gst_wl_display_check_format_for_shm (sink->display, format)) {
-        goto unsupported_format;
-      }
-    }
   } else if (!gst_wl_display_check_format_for_shm (sink->display, format)) {
-    if (sink->shm_support_nv12 == 0 && (format==GST_VIDEO_FORMAT_NV12)) {
-      GST_INFO_OBJECT (sink, "SHM declare not support NV12/UBWC, ignore that declaration, still allow fmt %d", format);
-    }else
-      goto unsupported_format;
+    goto unsupported_format;
   }
 
   sink->use_dmabuf = use_dmabuf;
@@ -839,134 +669,6 @@ on_window_closed (GstWlWindow * window, gpointer user_data)
       ("Output window was closed"), (NULL));
 }
 
-static void
-gst_wayland_sink_create_wl_buffer(GstWaylandSink *sink, GstWlBuffer *self,
-  GstVideoMeta *QVMeta)
-{
-  EGLImageKHR eglimg;
-  struct wl_buffer *wlbuf;
-  EGLint attr[128] = {0}; //assume 128 is large enough
-  int w, h;
-  GstVideoFormat fmt;
-  w = sink->video_info.width;
-  h = sink->video_info.height;
-  fmt = GST_VIDEO_INFO_FORMAT(&sink->video_info);
-
-  if (fmt == GST_VIDEO_FORMAT_NV12 || fmt == GST_VIDEO_FORMAT_P010_10LE || fmt == GST_VIDEO_FORMAT_NV12_10LE32) {
-    EGLint attribs[] = {
-      EGL_WIDTH, 0,
-      EGL_HEIGHT, 0,
-      EGL_LINUX_DRM_FOURCC_EXT, gst_video_format_to_wl_dmabuf_format (fmt),
-      EGL_DMA_BUF_PLANE0_FD_EXT, 0,
-      EGL_DMA_BUF_PLANE0_OFFSET_EXT, 0,
-      EGL_DMA_BUF_PLANE1_FD_EXT, 0,
-      EGL_DMA_BUF_PLANE1_OFFSET_EXT, 0,
-      EGL_NONE};
-
-    attribs[1]  = w;
-    attribs[3]  = h;
-    attribs[7]  = FD_OF_QVMETA(QVMeta);  //though only transferred pixel data fd, egl will use internal pixel_fd/meta_fd table to get meta data fd
-    attribs[9] = 0;
-    attribs[11] = FD_OF_QVMETA(QVMeta);
-    attribs[13] = QVMeta->offset[1];
-    memcpy(attr, attribs, sizeof(attribs));
-  } else {
-    EGLint attribs[] = {
-      EGL_WIDTH, 0,
-      EGL_HEIGHT, 0,
-      EGL_LINUX_DRM_FOURCC_EXT, gst_video_format_to_wl_dmabuf_format (fmt),
-      EGL_DMA_BUF_PLANE0_FD_EXT, 0,
-      EGL_DMA_BUF_PLANE0_OFFSET_EXT, 0,
-      EGL_DMA_BUF_PLANE0_PITCH_EXT, 0,
-      EGL_NONE};
-
-
-    attribs[1]  = w;
-    attribs[3]  = h;
-    attribs[7]  = FD_OF_QVMETA(QVMeta);
-    attribs[11] = QVMeta->stride[0];
-    memcpy(attr, attribs, sizeof(attribs));
-  }
-
-  GST_DEBUG_OBJECT(sink, "create wl buffer from egl :%p fd %d size %d, w h %d %d",
-    sink->egldpy,FD_OF_QVMETA(QVMeta),DATASZ_OF_QVMETA(QVMeta),w,h);
-
-  eglimg = sink->eglCreateImage(sink->egldpy, EGL_NO_CONTEXT, EGL_LINUX_DMA_BUF_EXT, NULL, attr);
-  if (eglimg == EGL_NO_IMAGE_KHR) {
-    GST_WARNING_OBJECT(sink, "failed to create EGLImage");
-    if (self)
-    self->wlbuffer = NULL;
-  }
-
-  wlbuf = sink->eglCreateWaylandBufferFromImage(sink->egldpy, eglimg);
-
-  if (wlbuf)
-    wl_proxy_set_queue((struct wl_proxy*)wlbuf, sink->display->queue);
-
-  sink->eglDestroyImage(sink->egldpy, eglimg);
-
-  if (self)
-    self->wlbuffer = wlbuf;
-  else if (wlbuf)
-    wl_buffer_destroy (wlbuf);
-}
-
-static void
-sync_callback (void *data, struct wl_callback *callback, uint32_t serial)
-{
-  gboolean *done = data;
-  *done = TRUE;
-}
-
-static const struct wl_callback_listener sync_listener = {
-  sync_callback
-};
-
-static void
-destroy_gstwl_buffer(gpointer data)
-{
-  GstWlBuffer *gstwlbuf = (GstWlBuffer *)data;
-  g_object_unref (gstwlbuf);
-}
-
-typedef struct _wlbuf_ops {
-  void (*create) (GstWaylandSink *sink, GstWlBuffer * self,
-    GstVideoMeta *QVMeta);
-  void (*add) (GstBuffer * gstbuffer, GstWlDisplay * display,
-    GstWlBuffer * self);
-  void (*set) (GstWlBuffer *self, GstBuffer * gstbuffer);
-} wlbuf_ops;
-
-gboolean
-_set_old_flag_and_remove_too_old (gpointer key, gpointer value, gpointer user_data)
-{
-  GstWlBuffer *wl_buf = (GstWlBuffer*) value;
-  if (wl_buf) {
-    if (wl_buf->old_config) {
-      GST_DEBUG("will remove gstwlbuf %p, data %p", wl_buf, wl_buf->data);
-      return TRUE;  //that wl_buf is too old, belong to previous of previous resolution, should remove
-    }else{
-      wl_buf->old_config = TRUE;  //that wl_buf belong to previous resolution, set old flag
-    }
-  }
-  return FALSE;
-}
-
-gboolean
-_remove_old_n (gpointer key, gpointer value, gpointer user_data)
-{
-  int n = *(int*)user_data;
-  GstWlBuffer *wl_buf = (GstWlBuffer*) value;
-  if (n <= 0) {
-    return FALSE;
-  }else if (wl_buf && wl_buf->old_config) {
-    *(int*)user_data = n - 1;  //count - 1
-    GST_DEBUG("will remove gstwlbuf %p, data %p, n %d", wl_buf, wl_buf->data, n);
-    return TRUE;  //remove this item
-  }
-  return FALSE;
-}
-
 static GstFlowReturn
 gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
 {
@@ -977,12 +679,9 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
   GstVideoFormat format;
   GstVideoInfo old_vinfo;
   GstMemory *mem;
-  GstMemory *memory = NULL;
   struct wl_buffer *wbuf = NULL;
-  GstWlBuffer *gstwlbuf = NULL;
-  gint64 key = 0;
+
   GstFlowReturn ret = GST_FLOW_OK;
-  GstVideoMeta* QVMeta = NULL;
 
   g_mutex_lock (&sink->render_lock);
 
@@ -1003,30 +702,9 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
           G_CALLBACK (on_window_closed), sink, 0);
     }
   }
-  if (sink->video_info_changed)
-  {
-     GstVideoRectangle *render_rectangle = &sink->window->render_rectangle;
-     const GstVideoInfo *info = &sink->video_info;
-     sink->window->video_width =
-        gst_util_uint64_scale_int_round (info->width, info->par_n, info->par_d);
-     sink->window->video_height = info->height;
 
-     /*remove too old wayland bufs, and mark other wayland bufs as old in table while video info change */
-     if (sink->buffer_table) {
-         g_hash_table_foreach_remove (sink->buffer_table, _set_old_flag_and_remove_too_old, NULL);
-         sink->buffer_table_has_old = TRUE;
-     }
-
-     /* set the initial size to be the same as the reported video size */
-     if (gst_wl_window_is_toplevel (sink->window))
-         gst_wl_window_set_render_rectangle (sink->window,
-            render_rectangle->x, render_rectangle->y, info->width, info->height);
-     else
-        gst_wl_window_set_render_rectangle (sink->window,
-            render_rectangle->x, render_rectangle->y, render_rectangle->w, render_rectangle->h);
-  }
   /* drop buffers until we get a frame callback */
-  if (sink->redraw_pending && ! GST_BUFFER_FLAG_IS_SET (buffer, GST_BUFFER_FLAG_NON_DROPPABLE)) {
+  if (sink->redraw_pending) {
     GST_LOG_OBJECT (sink, "buffer %p dropped (redraw pending)", buffer);
     goto done;
   }
@@ -1038,111 +716,10 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
   wlbuffer = gst_buffer_get_wl_buffer (buffer);
 
   if (G_LIKELY (wlbuffer && wlbuffer->display == sink->display)) {
-    //Usually, this log display once because the "1st" frame is just that prerolled frame.
-    //Generally speaking, those subsequent gstbuf are new created by hw decoder each time.
-    //However, for qvconv and some other plugin, they won't create gstbuf each time. Then,
-    //below log could occur for each frame.
     GST_LOG_OBJECT (sink, "buffer %p has a wl_buffer from our display, "
         "writing directly", buffer);
     to_render = buffer;
     goto render;
-  }
-
-  gboolean is_dmabuf = gst_buffer_n_memory (buffer) && gst_is_dmabuf_memory (memory=gst_buffer_peek_memory (buffer, 0));
-  gboolean adopt_dma_protocol = (sink->protocol_strategy != 2) && (sink->shm_support_nv12 == 1 || sink->protocol_strategy == 1) && is_dmabuf;
-  GST_LOG_OBJECT (sink, "adopt_dma_protocol: %s, shm_support_nv12: %d, protocol_strategy: %d, is_dmabuf %s(%p)", adopt_dma_protocol?"Y":"N", sink->shm_support_nv12, sink->protocol_strategy, is_dmabuf?"Y":"N", memory);
-  QVMeta = gst_wayland_sink_read_QVMeta(sink, buffer, &vmeta);
-  if (is_dmabuf && vmeta && !QVMeta) {
-    //Some qcom plugin is removing "QaUT" specific GstVideoMeta(but common GstVideoMeta always used), just use dmabuf fd to transmit buffer pixel data fd.
-    QVMeta = vmeta;
-    QVMeta->offset[3] = 1111;//a dummy value
-    QVMeta->stride[2] = gst_dmabuf_memory_get_fd(memory);
-    QVMeta->stride[3] = 9999;//a dummy value
-  }
-  if (!adopt_dma_protocol && QVMeta) {
-    wlbuf_ops wlbufops;
-    guint8* data_bak = NULL;
-
-    if (G_UNLIKELY (!sink->buffer_table)) {
-      sink->buffer_table = g_hash_table_new_full (g_int64_hash, g_int64_equal,
-                             g_free, destroy_gstwl_buffer);
-    }
-
-    if (gst_buffer_n_memory (buffer)) {
-      GstMapInfo map;
-      memory = gst_buffer_get_memory (buffer, 0);
-      gst_memory_map (memory, &map, GST_MAP_READ);
-      data_bak = map.data;
-      gst_memory_unmap (memory, &map);
-    }
-    if (memory)
-      gst_memory_unref (memory);
-
-    if (data_bak) {
-      int need_remove_cnt = 1;
-      key = (gint64)data_bak;
-      gstwlbuf = (GstWlBuffer *) g_hash_table_lookup(sink->buffer_table, &key);
-      if (gstwlbuf && gstwlbuf->old_config) {
-        GST_INFO_OBJECT (sink, "remove the old wl buffer: %p, gstwlbuf->data %p, data addr %p", gstwlbuf, gstwlbuf->data, data_bak);
-        g_hash_table_remove (sink->buffer_table, &key);
-        gstwlbuf = NULL;
-        need_remove_cnt = 0;
-      }
-
-      if (need_remove_cnt > 0 && sink->buffer_table_has_old) {
-        sink->buffer_table_has_old = (0 == g_hash_table_foreach_remove(sink->buffer_table, _remove_old_n, &need_remove_cnt)) ? FALSE : TRUE;
-      }
-    }
-
-    /* it would be better to just initiate ops once at global resource
-     * registry and move related parts to wlbuffer module */
-    wlbufops.create = gst_wayland_sink_create_wl_buffer;
-    wlbufops.add = gst_buffer_add_eglwl_buffer;
-    wlbufops.set = gst_buffer_set_eglwl_buffer;
-
-    if (!gstwlbuf) {
-      /* create a new wl_buffer */
-      gint64 *bufkey = g_malloc(sizeof(*bufkey));
-      gstwlbuf = g_object_new (GST_TYPE_WL_BUFFER, NULL);
-      *bufkey = key;
-      gstwlbuf->old_config = FALSE;
-
-      wlbufops.create (sink, gstwlbuf, QVMeta);
-      GST_LOG_OBJECT(sink, "Created new wl buf %p. Usually, needn't create new wl buf for each frame showing", gstwlbuf->wlbuffer);
-
-      if (gstwlbuf->wlbuffer) {
-        wlbufops.add (buffer, sink->display, gstwlbuf);
-
-        gstwlbuf->data = data_bak;
-        GST_LOG_OBJECT(sink, "Insert new entry:%p to hash table", data_bak);
-        g_hash_table_insert (sink->buffer_table, bufkey, gstwlbuf);
-      } else {
-        g_object_unref (gstwlbuf);
-        /* to do :*/
-        goto no_wl_buffer;
-      }
-    } else {
-      if (gstwlbuf->used_by_compositor == TRUE) {
-        /* if we render the same buffer continuously */
-        GST_WARNING_OBJECT (sink,
-             "the last same buffer is still in rendering (e.g. changing video rate)");
-        goto done;
-      } else  /* update userdata */
-        wlbufops.set (gstwlbuf, buffer);
-    }
-    if (gstwlbuf) {
-      to_render = buffer;
-    } else {
-      GST_ERROR_OBJECT (sink, "could not create/get wl_buffer for fd meta case!");
-      ret = GST_FLOW_ERROR;
-      goto done;
-    }
-
-    goto render;	//latter code is original open source logic for open source community decoder, should skip them by "goto render"
-  }
-
-  if (sink->shm_support_nv12 == 0 && !adopt_dma_protocol && GST_VIDEO_INFO_FORMAT (&sink->video_info) == GST_VIDEO_FORMAT_NV12) {
-    g_warn_if_fail(FALSE && "Frame is NV12 and is not from HW, probably couldn't display as shm not support NV12!");
   }
 
   /* update video info from video meta */
@@ -1268,10 +845,8 @@ render:
   gst_buffer_replace (&sink->last_buffer, to_render);
   render_last_buffer (sink, FALSE);
 
-  if (buffer != to_render) {
-    GST_WARNING_OBJECT (sink, "buffer != to_render unref!");
+  if (buffer != to_render)
     gst_buffer_unref (to_render);
-  }
   goto done;
 
 no_window_size:
@@ -1467,7 +1042,7 @@ plugin_init (GstPlugin * plugin)
 
   gst_wl_shm_allocator_register ();
 
-  return gst_element_register (plugin, "waylandsink", GST_RANK_MARGINAL + 1,
+  return gst_element_register (plugin, "waylandsink", GST_RANK_MARGINAL,
       GST_TYPE_WAYLAND_SINK);
 }
 
